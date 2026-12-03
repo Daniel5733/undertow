@@ -7,7 +7,8 @@
 //   COINGECKO_API_KEY=...   COINGECKO_PLAN=pro|demo     -> Coingecko API (pro needed for megafilter + full history)
 //   no key                                              -> GeckoTerminal public API, for local development only
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { pack, peakAdv7 } from "../src/engine/data.ts";
+import { pack, peakAdv7, unpack } from "../src/engine/data.ts";
+import { exclusionReason, identityReason } from "../src/engine/universe.ts";
 
 const DAY = 86_400;
 const args = Object.fromEntries(
@@ -56,18 +57,16 @@ function toPool(d, tokens) {
     name: a.name,
     dex: d.relationships?.dex?.data?.id ?? "",
     baseSymbol: base?.symbol ?? a.name.split(" / ")[0],
+    baseName: base?.name ?? "",
     baseAddress: base?.address ?? baseId?.replace(/^solana_/, "") ?? "",
     createdAt: Math.floor(Date.parse(a.pool_created_at) / 1000),
     bars: [],
   };
 }
 
-// Stablecoins, SOL and liquid-staking SOL as base token are not "long tail" assets.
-const NOT_LONG_TAIL = new Set(["USDC", "USDT", "SOL", "WSOL", "JITOSOL", "MSOL", "BSOL", "JUPSOL", "INF", "PYUSD", "USDS", "USD1", "EURC", "FDUSD"]);
-
-/** One pool per token (the first, i.e. most liquid, one seen). */
+/** One pool per token (the first one seen); stablecoins, majors and tokenized stocks skipped (src/engine/universe.ts). */
 function addUnique(list, seen, pool) {
-  if (NOT_LONG_TAIL.has(pool.baseSymbol.toUpperCase()) || seen.has(pool.baseAddress)) return false;
+  if (identityReason(pool.baseSymbol, pool.baseName) || seen.has(pool.baseAddress)) return false;
   seen.add(pool.baseAddress);
   list.push(pool);
   return true;
@@ -141,6 +140,29 @@ async function ohlcv(pool, since) {
   return [...rows.values()].filter((b) => b.t >= since && b.o > 0 && b.c > 0).sort((a, b) => a.t - b.t);
 }
 
+// --enrich <out>: add token names to an existing data file (older files lack them) and drop pools that
+// turn out not to be long tail, e.g. tokenized stocks that only their name gives away.
+if (args.enrich) {
+  const file = `public/data/${args.enrich}.json`;
+  const ds = unpack(JSON.parse(await readFile(file, "utf8")));
+  for (let i = 0; i < ds.pools.length; i += 30) {
+    const batch = ds.pools.slice(i, i + 30);
+    const json = await get(`/networks/solana/tokens/multi/${batch.map((p) => p.baseAddress).join(",")}`);
+    const names = new Map((json.data ?? []).map((t) => [t.attributes.address, t.attributes.name]));
+    for (const p of batch) p.baseName = names.get(p.baseAddress) ?? p.baseName ?? "";
+    process.stdout.write(`\rnames ${Math.min(i + 30, ds.pools.length)}/${ds.pools.length}`);
+  }
+  const before = ds.pools.length;
+  ds.pools = ds.pools.filter((p) => !exclusionReason(p));
+  await writeFile(file, JSON.stringify(pack(ds)));
+  const indexFile = "public/data/index.json";
+  const index = JSON.parse(await readFile(indexFile, "utf8"));
+  for (const e of index) if (e.file === `${args.enrich}.json`) e.pools = ds.pools.length;
+  await writeFile(indexFile, JSON.stringify(index, null, 2));
+  process.stdout.write(`\n${file}: ${before - ds.pools.length} pools were not long tail, ${ds.pools.length} kept\n`);
+  process.exit(0);
+}
+
 const mode = args.universe ?? "top";
 const since = Math.floor(Date.parse(args.since ?? "2021-09-01") / 1000);
 let pools;
@@ -155,7 +177,7 @@ if (mode === "megafilter") {
   universe = `Solana pools created ${args["created-from"]} to ${args["created-to"]}: the last ${per} created every ${every} (picked by creation time only), kept whether they lived or died (Coingecko megafilter).`;
 } else {
   pools = await universeTop(Number(args.pools ?? 60), args.dexes);
-  universe = `Today's ${pools.length} largest Solana pools. SURVIVOR-BIASED on purpose: use it to see how much a survivor-only universe flatters a strategy.`;
+  universe = `Today's {N} largest long-tail Solana pools. SURVIVOR-BIASED on purpose: use it to see how much a survivor-only universe flatters a strategy.`;
 }
 
 // Pools that never reached --min-peak-adv (judged on their own past volume, not on today's state) are
@@ -174,7 +196,10 @@ for (const p of pools) {
   process.stdout.write(`\r${++n}/${pools.length} ${p.name.padEnd(30).slice(0, 30)} ${p.bars.length} days   `);
 }
 if (thin) process.stdout.write(`\n${thin} pools never reached the volume floor\n`);
-const kept = pools.filter((p) => p.bars.length >= 10);
+const notLongTail = pools.filter((p) => p.bars.length && exclusionReason(p)).length;
+if (notLongTail) process.stdout.write(`${notLongTail} pools were not long tail (pegged or too calm)\n`);
+const kept = pools.filter((p) => p.bars.length >= 10 && !exclusionReason(p));
+universe = universe.replace("{N}", String(kept.length));
 const ts = kept.flatMap((p) => [p.bars[0].t, p.bars[p.bars.length - 1].t]);
 const dataset = {
   network: "solana",
