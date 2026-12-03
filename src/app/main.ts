@@ -2,7 +2,8 @@ import { lineChart } from "./chart";
 import { connectPhantom, holdings, isAddress } from "./wallet";
 import { drawdown, type Comparison, type Metrics } from "../engine/metrics";
 import { STRATEGIES } from "../engine/strategies";
-import type { Result, RunConfig, StrategyId } from "../engine/types";
+import type { Result, RunConfig, StrategyId, Trade } from "../engine/types";
+import { clampPage, pageItems } from "./pager";
 import type { DatasetMeta, Request, Response, WalletRow } from "./compute";
 
 // The data set and every backtest live in a Web Worker so the page never freezes.
@@ -301,16 +302,30 @@ function renderFate(c: Comparison) {
   })));
 }
 
+// Trades table state: paginated like CoinGecko's tables. The page survives reruns when it still exists.
+let allTrades: Trade[] = [];
+let tradesPage = 1;
+let tradesPerPage = 50;
+
 function renderTrades(c: Comparison) {
-  const trades = [...c.all.result.trades].sort((a, b) => b.entryT - a.entryT);
-  if (!trades.length) { $("trades").replaceChildren(el("p", { class: "empty", text: "No trades with these settings." })); return; }
+  allTrades = [...c.all.result.trades].sort((a, b) => b.entryT - a.entryT);
+  tradesPage = clampPage(tradesPage, Math.ceil(allTrades.length / tradesPerPage));
+  drawTrades();
+}
+
+function drawTrades() {
+  const box = $("trades");
+  if (!allTrades.length) { box.replaceChildren(el("p", { class: "empty", text: "No trades with these settings." })); return; }
+  const pages = Math.ceil(allTrades.length / tradesPerPage);
+  const first = (tradesPage - 1) * tradesPerPage;
+  const trades = allTrades.slice(first, first + tradesPerPage);
   // [header, numeric?, hidden on narrower screens: "opt" below 1240px, "opt2" also below 720px]
   const head: [string, boolean, false | "opt" | "opt2"][] = [
     ["Token", false, false], ["Entry", false, false], ["Exit", false, false], ["Entry price", true, "opt"], ["Exit price", true, "opt"],
     ["Size", true, "opt2"], ["P&L", true, false], ["R", true, false], ["Exit reason", false, false], ["Fees + impact", true, "opt2"],
   ];
   const cls = (i: number, extra = "") => [head[i][1] ? "num" : "", head[i][2] || "", extra].filter(Boolean).join(" ");
-  $("trades").replaceChildren(el("table", { class: "trades" },
+  const table = el("table", { class: "trades" },
     el("thead", {}, el("tr", {}, ...head.map(([h], i) => el("th", { class: cls(i), text: h })))),
     el("tbody", {}, ...trades.map((t) => el("tr", {},
       el("td", { class: "token" }, t.symbol, t.diedLater ? el("span", { class: "tag dead", text: "died" }) : null),
@@ -323,7 +338,41 @@ function renderTrades(c: Comparison) {
       el("td", { class: cls(7), text: num(t.r) }),
       el("td", { text: t.reason }),
       el("td", { class: cls(9), text: usd(t.impactPaid) }),
-    )))));
+    ))));
+  box.replaceChildren(el("div", { class: "table-wrap" }, table), pager(first, trades.length, pages));
+}
+
+function pager(first: number, shown: number, pages: number): HTMLElement {
+  const go = (p: number) => {
+    tradesPage = clampPage(p, pages);
+    drawTrades();
+    $("trades").closest(".card")?.scrollIntoView({ block: "start", behavior: "smooth" });
+  };
+  const btn = (label: string, page: number, opts: { current?: boolean; disabled?: boolean; aria?: string } = {}) => {
+    const b = el("button", { type: "button", class: `page${opts.current ? " current" : ""}`, text: label }) as HTMLButtonElement;
+    if (opts.aria) b.setAttribute("aria-label", opts.aria);
+    if (opts.current) b.setAttribute("aria-current", "page");
+    b.disabled = !!opts.disabled;
+    if (!opts.disabled && !opts.current) b.addEventListener("click", () => go(page));
+    return b;
+  };
+  const nav = el("nav", { class: "pages", "aria-label": "Trades pages" },
+    btn("‹", tradesPage - 1, { disabled: tradesPage === 1, aria: "Previous page" }),
+    ...pageItems(tradesPage, pages).map((p) => (p === "gap" ? el("span", { class: "page-gap", text: "…" }) : btn(String(p), p, { current: p === tradesPage, aria: `Page ${p}` }))),
+    btn("›", tradesPage + 1, { disabled: tradesPage === pages, aria: "Next page" }));
+  const size = el("select", { "aria-label": "Rows per page" }) as HTMLSelectElement;
+  for (const n of [25, 50, 100]) size.append(el("option", { value: String(n), text: String(n) }));
+  size.value = String(tradesPerPage);
+  size.addEventListener("change", () => {
+    const firstShown = (tradesPage - 1) * tradesPerPage; // keep the same trade in view
+    tradesPerPage = Number(size.value);
+    tradesPage = Math.floor(firstShown / tradesPerPage) + 1;
+    drawTrades();
+  });
+  return el("div", { class: "pager" },
+    el("p", { class: "pager-info", text: `Showing ${first + 1} to ${first + shown} of ${allTrades.length} trades` }),
+    pages > 1 ? nav : el("span"),
+    el("label", { class: "pager-size" }, "Rows ", size));
 }
 
 function renderAssumptions(cfg: RunConfig) {
