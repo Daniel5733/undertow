@@ -1,11 +1,39 @@
 import { lineChart } from "./chart";
 import { connectPhantom, holdings, isAddress } from "./wallet";
-import { dataEnd, prepare } from "../engine/backtest";
-import { compare, drawdown, type Comparison, type Metrics } from "../engine/metrics";
+import { drawdown, type Comparison, type Metrics } from "../engine/metrics";
 import { STRATEGIES } from "../engine/strategies";
-import type { Dataset, Result, RunConfig, StrategyId } from "../engine/types";
-import { unpack } from "../engine/data";
-import { longTailOnly, type Excluded } from "../engine/universe";
+import type { Result, RunConfig, StrategyId } from "../engine/types";
+import type { DatasetMeta, Request, Response, WalletRow } from "./compute";
+
+// The data set and every backtest live in a Web Worker so the page never freezes.
+const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
+let seq = 0;
+const waiting = new Map<number, (r: Response) => void>();
+let latestRun = 0;
+let latestRunCfg: RunConfig | null = null;
+
+type Ask = Request extends infer R ? (R extends { id: number } ? Omit<R, "id"> : never) : never;
+function ask(req: Ask): Promise<Response> {
+  const id = ++seq;
+  return new Promise((resolve) => {
+    waiting.set(id, resolve);
+    worker.postMessage({ ...req, id } as Request);
+  });
+}
+
+worker.onmessage = (ev: MessageEvent<Response>) => {
+  const r = ev.data;
+  const w = waiting.get(r.id);
+  if (w) { waiting.delete(r.id); w(r); return; }
+  if (r.id !== latestRun) return; // an older run finished after a newer one was asked for
+  document.body.classList.remove("busy");
+  if (r.type === "result") {
+    const t = performance.now();
+    show(r.comparison, latestRunCfg!);
+    document.body.dataset.timing = `engine ${r.ms} ms, draw ${Math.round(performance.now() - t)} ms`;
+  }
+  else if (r.type === "error") $("gap").replaceChildren(el("p", { class: "verdict", text: r.message }));
+};
 
 interface IndexEntry { file: string; title: string; universe: string; source: string; pools: number }
 
@@ -42,12 +70,11 @@ const FIELDS: Field[] = [
 ];
 
 const state: Record<string, number | string> = Object.fromEntries(FIELDS.map((f) => [f.key, f.value]));
-let dataset: Dataset | null = null;
-let excluded: Excluded[] = [];
+let meta: DatasetMeta | null = null;
 
 function summarizeExcluded(): string {
   const by = new Map<string, string[]>();
-  for (const e of excluded) by.set(e.reason, [...(by.get(e.reason) ?? []), e.symbol]);
+  for (const e of meta!.excluded) by.set(e.reason, [...(by.get(e.reason) ?? []), e.symbol]);
   return [...by].map(([reason, syms]) => `${reason} (${syms.slice(0, 6).join(", ")}${syms.length > 6 ? ` +${syms.length - 6}` : ""})`).join("; ");
 }
 let index: IndexEntry[] = [];
@@ -116,7 +143,7 @@ let timer: number | undefined;
 function schedule() {
   clearTimeout(timer);
   document.body.classList.add("busy");
-  timer = window.setTimeout(render, 120);
+  timer = window.setTimeout(render, 60);
 }
 
 /** Align a result's equity to a shared calendar, carrying the last value forward. */
@@ -130,40 +157,27 @@ function align(days: number[], r: Result): (number | null)[] {
 let walletMints: Set<string> | null = null;
 let onlyWallet = false;
 
-function activeDataset(): Dataset {
-  if (!dataset || !walletMints || !onlyWallet) return dataset!;
-  return { ...dataset, pools: dataset.pools.filter((p) => walletMints!.has(p.baseAddress)) };
-}
-
 async function checkWallet(address: string) {
   const out = $("wallet-result");
   if (!isAddress(address)) { out.replaceChildren(el("p", { class: "sub", text: "That doesn't look like a Solana address." })); return; }
+  if (!meta) { out.replaceChildren(el("p", { class: "sub", text: "The data set is still loading. Try again in a moment." })); return; }
   out.replaceChildren(el("p", { class: "sub", text: "Reading token accounts…" }));
   try {
     const hs = await holdings(address.trim());
     walletMints = new Set(hs.map((h) => h.mint));
-    renderWallet(hs);
+    const r = await ask({ type: "wallet", cfg: config(), holdings: hs });
+    if (r.type === "error") throw new Error(r.message);
+    if (r.type === "wallet") renderWallet(r.rows);
   } catch (e) {
     out.replaceChildren(el("p", { class: "sub", text: `Couldn't read the wallet: ${(e as Error).message}` }));
   }
 }
 
-function renderWallet(hs: { mint: string; amount: number }[]) {
+function renderWallet(rows: WalletRow[]) {
   const out = $("wallet-result");
-  const ds = dataset!;
-  const cfg = config();
-  const end = dataEnd(ds.pools);
-  const byMint = new Map(ds.pools.map((p) => [p.baseAddress, p]));
-  const rows = hs.map((h) => {
-    const p = byMint.get(h.mint);
-    if (!p) return { h, p, status: "not in this data set", value: NaN };
-    const dead = prepare(p, cfg, end).diedLater;
-    const last = p.bars[p.bars.length - 1];
-    return { h, p, status: dead ? "dead" : "trading", value: dead ? 0 : h.amount * last.c };
-  }).sort((a, b) => (b.p ? 1 : 0) - (a.p ? 1 : 0) || (b.value || 0) - (a.value || 0));
-  const matched = rows.filter((r) => r.p).length;
+  const matched = rows.filter((r) => r.symbol).length;
   const dead = rows.filter((r) => r.status === "dead").length;
-  const summary = el("p", { class: "sub", text: `${hs.length} tokens in the wallet · ${matched} in this data set · ${dead} of them dead.` });
+  const summary = el("p", { class: "sub", text: `${rows.length} tokens in the wallet, ${matched} of them in this data set, ${dead} of those dead.` });
   const toggle = el("label", { class: "toggle" });
   const box = el("input", { type: "checkbox" }) as HTMLInputElement;
   box.checked = onlyWallet;
@@ -173,18 +187,24 @@ function renderWallet(hs: { mint: string; amount: number }[]) {
   const table = el("table", {},
     el("thead", {}, el("tr", {}, ...["Token", "Balance", "Status", "Value at last close"].map((h, i) => el("th", { class: i === 1 || i === 3 ? "num" : "", text: h })))),
     el("tbody", {}, ...rows.slice(0, 50).map((r) => el("tr", {},
-      el("td", {}, r.p ? r.p.baseSymbol : el("span", { class: "mono", text: `${r.h.mint.slice(0, 4)}…${r.h.mint.slice(-4)}` })),
-      el("td", { class: "num", text: r.h.amount.toLocaleString("en-US", { maximumSignificantDigits: 6 }) }),
+      el("td", {}, r.symbol ?? el("span", { class: "mono", text: `${r.mint.slice(0, 4)}…${r.mint.slice(-4)}` })),
+      el("td", { class: "num", text: r.amount.toLocaleString("en-US", { maximumSignificantDigits: 6 }) }),
       el("td", {}, r.status === "dead" ? el("span", { class: "tag dead", text: "dead" }) : r.status),
       el("td", { class: "num", text: Number.isFinite(r.value) ? usd(r.value) : "—" })))));
   out.replaceChildren(summary, el("div", { class: "table-wrap" }, table), toggle);
 }
 
+/** Ask the worker for a backtest with the current settings; the newest answer is drawn by show(). */
 function render() {
-  document.body.classList.remove("busy");
-  if (!dataset) return;
-  const cfg = config();
-  const c = compare(activeDataset(), cfg);
+  if (!meta) return;
+  document.body.classList.add("busy");
+  latestRunCfg = config();
+  latestRun = ++seq;
+  const onlyMints = onlyWallet && walletMints ? [...walletMints] : null;
+  worker.postMessage({ id: latestRun, type: "run", cfg: latestRunCfg, onlyMints } satisfies Request);
+}
+
+function show(c: Comparison, cfg: RunConfig) {
   renderGap(c, cfg);
   const days = c.all.result.days;
   const legend = $("legend-equity");
@@ -303,12 +323,12 @@ function renderTrades(c: Comparison) {
 }
 
 function renderAssumptions(cfg: RunConfig) {
-  const ds = dataset!;
+  const ds = meta!;
   const kv: [string, string][] = [
     ["Data", `${ds.source}, generated ${ds.generatedAt.slice(0, 10)}`],
     ["Universe", ds.universe],
-    ["Not long tail", excluded.length
-      ? `${excluded.length} pools left out: ${summarizeExcluded()}. Judged on identity and early price action only, never on how the token ended.`
+    ["Not long tail", ds.excluded.length
+      ? `${ds.excluded.length} pools left out: ${summarizeExcluded()}. Judged on identity and early price action only, never on how the token ended.`
       : "None left out."],
     ["Period", `${date(cfg.from ?? ds.start)} to ${date(cfg.to ?? ds.end)} (daily candles, UTC)`],
     ["Execution", "Signal at the daily close, order at the next day's open. Nothing uses data from the future."],
@@ -323,7 +343,14 @@ function renderAssumptions(cfg: RunConfig) {
 
 async function loadDataset(file: string) {
   document.body.classList.add("busy");
-  ({ dataset, excluded } = longTailOnly(unpack(await (await fetch(`data/${file}`)).json())));
+  meta = null;
+  const r = await ask({ type: "load", url: new URL(`data/${file}`, location.href).href });
+  if (r.type !== "loaded") {
+    document.body.classList.remove("busy");
+    $("gap").replaceChildren(el("p", { class: "verdict", text: r.type === "error" ? r.message : "Couldn't load the data set." }));
+    return;
+  }
+  meta = r.meta;
   const e = index.find((x) => x.file === file);
   // Wording from CoinGecko's attribution guide (brand.coingecko.com/resources/attribution-guide).
   $("attribution").replaceChildren(...(e && /GeckoTerminal/.test(e.source)

@@ -19,19 +19,23 @@ export interface ChartOptions {
 }
 
 const NS = "http://www.w3.org/2000/svg";
-const charts: [HTMLElement, ChartOptions][] = [];
-let lastWidth = typeof window !== "undefined" ? window.innerWidth : 0;
-let timer: number | undefined;
-if (typeof window !== "undefined") {
-  window.addEventListener("resize", () => {
-    clearTimeout(timer);
-    timer = window.setTimeout(() => {
-      if (window.innerWidth === lastWidth) return;
-      lastWidth = window.innerWidth;
-      charts.forEach(([el, o]) => draw(el, o));
-    }, 150);
-  });
-}
+const charts = new Map<HTMLElement, ChartOptions>();
+// Widths come from a ResizeObserver, so drawing never forces a layout of the whole page.
+const widths = new Map<HTMLElement, number>(); // latest observed width
+const drawnAt = new Map<HTMLElement, number>(); // width each chart was last drawn at
+const timers = new Map<HTMLElement, number>();
+const resizer = typeof ResizeObserver !== "undefined"
+  ? new ResizeObserver((entries) => {
+    for (const e of entries) {
+      const el = e.target as HTMLElement;
+      const w = Math.round(e.contentRect.width);
+      widths.set(el, w);
+      if (Math.max(280, w) === drawnAt.get(el)) continue;
+      clearTimeout(timers.get(el));
+      timers.set(el, window.setTimeout(() => { const o = charts.get(el); if (o) draw(el, o); }, 120));
+    }
+  })
+  : null;
 
 function svg(tag: string, attrs: Record<string, string | number>): SVGElement {
   const e = document.createElementNS(NS, tag);
@@ -49,19 +53,23 @@ function niceStep(range: number, n: number): number {
 }
 
 const fmtDate = (t: number) => new Date(t * 1000).toISOString().slice(0, 10);
-const month = (t: number) => new Date(t * 1000).toLocaleDateString("en-GB", { month: "short", year: "2-digit", timeZone: "UTC" });
+const monthFmt = new Intl.DateTimeFormat("en-GB", { month: "short", year: "2-digit", timeZone: "UTC" });
+const monthKey = (t: number) => { const d = new Date(t * 1000); return d.getUTCFullYear() * 12 + d.getUTCMonth(); };
+const month = (t: number) => monthFmt.format(t * 1000);
 
 export function lineChart(el: HTMLElement, o: ChartOptions) {
-  const i = charts.findIndex(([e]) => e === el);
-  if (i >= 0) charts[i][1] = o; else charts.push([el, o]);
+  if (!charts.has(el)) resizer?.observe(el);
+  charts.set(el, o);
   draw(el, o);
 }
 
 function draw(el: HTMLElement, o: ChartOptions) {
+  // Read the width before touching the DOM; after the first draw it comes from the ResizeObserver.
+  const W = Math.max(280, widths.get(el) || el.clientWidth || 800);
+  drawnAt.set(el, W);
   el.replaceChildren();
   const n = o.x.length;
   if (n < 2) { el.append(Object.assign(document.createElement("p"), { className: "empty", textContent: "Not enough data for a chart." })); return; }
-  const W = Math.max(280, el.clientWidth || 800);
   const narrow = W < 560;
   const H = Math.round((o.height ?? 260) * (narrow ? 0.8 : 1));
   const M = { l: narrow ? 48 : 64, r: 12, t: 12, b: 28 };
@@ -85,8 +93,8 @@ function draw(el: HTMLElement, o: ChartOptions) {
   }
   // Month ticks, thinned to fit.
   const ticks: number[] = [];
-  let prev = "";
-  o.x.forEach((t, k) => { const m = month(t); if (m !== prev) { ticks.push(k); prev = m; } });
+  let prev = -1;
+  o.x.forEach((t, k) => { const m = monthKey(t); if (m !== prev) { ticks.push(k); prev = m; } });
   const every = Math.max(1, Math.ceil(ticks.length / Math.floor((W - M.l) / 70)));
   ticks.filter((_, j) => j % every === 0).forEach((k) => {
     const t = svg("text", { x: xs(k), y: H - 8, "text-anchor": k === 0 ? "start" : "middle" });

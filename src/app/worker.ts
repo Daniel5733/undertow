@@ -1,0 +1,48 @@
+/// <reference lib="webworker" />
+// Holds the data set and runs backtests off the main thread. A burst of "run" requests (someone typing
+// in a field) collapses to the newest one: older runs are skipped, never computed and thrown away.
+import { unpack } from "../engine/data";
+import { Engine, type Request, type Response } from "./compute";
+
+const engine = new Engine();
+let pendingRun: Extract<Request, { type: "run" }> | null = null;
+
+const reply = (r: Response) => (self as unknown as DedicatedWorkerGlobalScope).postMessage(r);
+
+async function handle(req: Request) {
+  try {
+    if (req.type === "load") {
+      const res = await fetch(req.url);
+      if (!res.ok) throw new Error(`Couldn't load the data set (${res.status}).`);
+      reply({ id: req.id, type: "loaded", meta: engine.setDataset(unpack(await res.json())) });
+    } else if (req.type === "wallet") {
+      reply({ id: req.id, type: "wallet", rows: engine.wallet(req.cfg, req.holdings) });
+    }
+  } catch (e) {
+    reply({ id: req.id, type: "error", message: (e as Error).message });
+  }
+}
+
+function runPending() {
+  const req = pendingRun;
+  pendingRun = null;
+  if (!req) return;
+  try {
+    const t = performance.now();
+    const comparison = engine.run(req.cfg, req.onlyMints);
+    reply({ id: req.id, type: "result", comparison, ms: Math.round(performance.now() - t) });
+  } catch (e) {
+    reply({ id: req.id, type: "error", message: (e as Error).message });
+  }
+}
+
+self.onmessage = (ev: MessageEvent<Request>) => {
+  const req = ev.data;
+  if (req.type === "run") {
+    const first = pendingRun === null;
+    pendingRun = req;
+    if (first) setTimeout(runPending, 0); // let queued messages land first, then run only the newest
+  } else {
+    void handle(req);
+  }
+};

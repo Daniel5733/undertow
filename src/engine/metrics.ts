@@ -1,4 +1,3 @@
-import { adv } from "./indicators";
 import { dataEnd, impactOf, isDeadAt, prepare, run } from "./backtest";
 import type { Dataset, Result, RunConfig, Trade } from "./types";
 
@@ -84,7 +83,7 @@ export function buyAndHold(ds: Dataset, cfg: RunConfig, orderUsd = 1_000): Token
   const out: TokenOutcome[] = [];
   for (const pool of ds.pools) {
     const p = prepare(pool, cfg, end);
-    const a7 = adv(pool.bars, 7);
+    const a7 = p.adv7;
     const bars = pool.bars;
     for (let i = 0; i < bars.length - 1; i++) {
       const t = bars[i].t;

@@ -33,14 +33,38 @@ export function isDeadAt(p: { adv30: number[] }, i: number, deadAdvUsd: number):
   return Number.isFinite(a) && a < deadAdvUsd;
 }
 
+// Per-pool caches. Index and volume averages depend only on the candles; signals on the candles and the
+// strategy. The app reruns on every settings change with the same Pool objects, so this turns most reruns
+// into a pure portfolio simulation. Results are read-only, never mutated by run().
+const baseCache = new WeakMap<Pool, { index: Map<number, number>; adv7: number[]; adv30: number[] }>();
+const sigCache = new WeakMap<Pool, { key: string; sig: Signals }>(); // last strategy only, to bound memory
+
+function base(pool: Pool) {
+  let b = baseCache.get(pool);
+  if (!b) {
+    const index = new Map<number, number>();
+    pool.bars.forEach((x, i) => index.set(x.t, i));
+    b = { index, adv7: adv(pool.bars, 7), adv30: adv(pool.bars, 30) };
+    baseCache.set(pool, b);
+  }
+  return b;
+}
+
+function cachedSignals(pool: Pool, s: RunConfig["strategy"]): Signals {
+  const key = `${s.id}|${s.entry}|${s.exit}|${s.atrStop}`;
+  const c = sigCache.get(pool);
+  if (c && c.key === key) return c.sig;
+  const sig = signals(pool.bars, s);
+  sigCache.set(pool, { key, sig });
+  return sig;
+}
+
 export function prepare(pool: Pool, cfg: RunConfig, end: number): Prepared {
-  const index = new Map<number, number>();
-  pool.bars.forEach((b, i) => index.set(b.t, i));
-  const adv30 = adv(pool.bars, 30);
+  const { index, adv7, adv30 } = base(pool);
   const last = pool.bars.length - 1;
   // Dead by the end of the data: no candle in the last 30 days, or 30-day volume below the threshold.
   const diedLater = last < 0 || pool.bars[last].t < end - 30 * DAY || (Number.isFinite(adv30[last]) && adv30[last] < cfg.deadAdvUsd);
-  return { pool, index, sig: signals(pool.bars, cfg.strategy), adv7: adv(pool.bars, 7), adv30, diedLater };
+  return { pool, index, sig: cachedSignals(pool, cfg.strategy), adv7, adv30, diedLater };
 }
 
 export function calendar(pools: Pool[], from = -Infinity, to = Infinity): number[] {
