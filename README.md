@@ -98,3 +98,5 @@ npm run build   # static site in dist/; copy public/data along, and serve /api/r
 - Past results, even honest ones, are not a forecast. This is a research tool, not financial advice.
 
 On-chain data powered by [CoinGecko API](https://www.coingecko.com/en/api). Undertow is an independent project, not affiliated with or endorsed by CoinGecko.
+
+Code licensed under the [MIT License](LICENSE).
