@@ -24,6 +24,16 @@ describe("Pages Function /api/rpc", () => {
     expect(calls).toEqual(["https://api.mainnet-beta.solana.com"]);
   });
 
+  it("refuses requests from other websites, accepts same-origin and origin-less ones", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => { calls.push(url); return new Response("{}"); });
+    const from = (origin: string) => new Request("https://undertow.test/api/rpc", { method: "POST", body: ok, headers: { "content-type": "application/json", origin } });
+    expect((await onRequestPost({ request: from("https://evil.example"), env: {} })).status).toBe(403);
+    expect((await onRequestPost({ request: from("https://undertow.test"), env: {} })).status).toBe(200);
+    expect((await onRequestPost({ request: post(ok), env: {} })).status).toBe(200);
+    expect(calls.length).toBe(2);
+  });
+
   it("refuses oversized bodies and GET", async () => {
     expect((await onRequestPost({ request: post("x".repeat(20_000)), env: {} })).status).toBe(413);
     expect(onRequestGet().status).toBe(405);

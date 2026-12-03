@@ -13,6 +13,10 @@ interface Env { SOLANA_RPC_URL?: string }
 const MAX_BODY = 10_000; // a valid request is a few hundred bytes
 
 export async function onRequestPost({ request, env }: { request: Request; env: Env }): Promise<Response> {
+  // Browsers always send Origin on a POST: refuse calls made from other websites, so they can't spend this
+  // site's RPC credits through their visitors. (Not a defence against scripts, which can omit or fake it.)
+  const origin = request.headers.get("origin");
+  if (origin && origin !== new URL(request.url).origin) return json(403, { jsonrpc: "2.0", id: null, error: { code: -32600, message: "cross-origin requests are not relayed" } });
   const body = await request.text();
   if (body.length > MAX_BODY) return json(413, { jsonrpc: "2.0", id: null, error: { code: -32600, message: "request too large" } });
   const out = await relay(body, env.SOLANA_RPC_URL || UPSTREAM_RPC);

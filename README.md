@@ -22,7 +22,7 @@ On 1,818 long-tail Solana pools created between January 2025 and May 2026, 1,713
 
 The trend rule looks profitable on survivors and loses 40% once the tokens that died are back in the data. The dip-buying rule shows the mechanism most plainly: with the dead tokens included it takes almost three times as many trades, and 79 of its 122 trades were in tokens that later died. Many of the dips it bought were the start of the end.
 
-The gap is not an artefact of one setting. The app's robustness sweep reruns the comparison over a grid of entry/exit settings with everything else unchanged: survivors-only looks better in **9 of 9** breakout settings (median gap 31.7 pts, smallest 26.0), **9 of 9** trend settings (median gap 29.5 pts, smallest 17.8) and **9 of 9** dip settings (median gap 12.5 pts, smallest 5.1). On survivors, the trend rule is profitable in 5 of 9 settings, up to +132.6%; on the full universe, in none.
+The gap is not an artefact of one setting. The app's robustness sweep reruns the comparison over a grid of entry/exit settings with everything else unchanged: survivors-only looks better in **9 of 9** breakout settings (median gap 31.7 pts, smallest 26.0), **9 of 9** trend settings (median gap 29.6 pts, smallest 17.2) and **9 of 9** dip settings (median gap 12.5 pts, smallest 5.1). On survivors, the trend rule is profitable in 5 of 9 settings, up to +132.6%; on the full universe, in none.
 
 ![Robustness sweep for the trend rule: survivors-only (amber) beats the full universe (purple) in all nine settings](docs/screenshots/3-robustness-sweep.png)
 
@@ -114,6 +114,8 @@ npm run deploy          # build and upload to <project>.pages.dev
 - Daily candles only. Intraday stops are assumed to fill at the stop price unless the day opens below it.
 - The impact model is a standard square-root approximation driven by traded volume, not a simulation of each pool's curve or order book.
 - The pool fee defaults to a single value (0.25%) unless a pool carries its own.
+- Days a pool didn't trade are filled with flat, zero-volume candles (the API leaves some of them out at page boundaries), so volume averages always cover calendar days.
+- The long-tail filter never looks at whether a token died, but two of its checks use later data: early volatility over a token's first 60 traded days, and whether its price sat near $1 over its whole history. A calm or dollar-pegged token can therefore be left out before those days have happened.
 - The universe is a sample: of the last six pools created each day, the ones that ever reached $10,000 of 7-day average volume. A different sample gives different numbers; the app shows exactly which pools were used.
 - Past results, even honest ones, are not a forecast. This is a research tool, not financial advice.
 

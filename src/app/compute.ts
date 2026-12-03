@@ -5,6 +5,7 @@ import { compare, survivorsOnly, type Comparison } from "../engine/metrics";
 import { sweepCombos, sweepOne, type SweepRow } from "../engine/sweep";
 import type { Dataset, RunConfig } from "../engine/types";
 import { longTailOnly, type Excluded } from "../engine/universe";
+import { fillDatasetGaps } from "../engine/data";
 
 export interface DatasetMeta {
   source: string;
@@ -42,7 +43,9 @@ export class Engine {
   private ds: Dataset | null = null;
 
   setDataset(raw: Dataset): DatasetMeta {
-    const { dataset, excluded } = longTailOnly(raw);
+    // Long-tail filter on the data as fetched, then one candle per day (see fillGaps) for the engine.
+    const { dataset: lt, excluded } = longTailOnly(raw);
+    const dataset = fillDatasetGaps(lt);
     this.ds = dataset;
     const { source, generatedAt, universe, start, end } = dataset;
     return { source, generatedAt, universe, start, end, pools: dataset.pools.length, excluded };
