@@ -4,6 +4,7 @@ import { dataEnd, prepare } from "../engine/backtest";
 import { compare, drawdown, type Comparison, type Metrics } from "../engine/metrics";
 import { STRATEGIES } from "../engine/strategies";
 import type { Dataset, Result, RunConfig, StrategyId } from "../engine/types";
+import { unpack } from "../engine/data";
 
 interface IndexEntry { file: string; title: string; universe: string; source: string; pools: number }
 
@@ -299,7 +300,7 @@ function renderAssumptions(cfg: RunConfig) {
 
 async function loadDataset(file: string) {
   document.body.classList.add("busy");
-  dataset = await (await fetch(`data/${file}`)).json();
+  dataset = unpack(await (await fetch(`data/${file}`)).json());
   const e = index.find((x) => x.file === file);
   $("attribution").replaceChildren("Market data: ", el("a", { href: "https://www.coingecko.com/en/api", target: "_blank", rel: "noopener", text: "CoinGecko API" }),
     ` (onchain Solana pool data${e && /GeckoTerminal/.test(e.source) ? ", via GeckoTerminal" : ""}).`);
