@@ -9,9 +9,31 @@ let pendingRun: Extract<Request, { type: "run" }> | null = null;
 
 const reply = (r: Response) => (self as unknown as DedicatedWorkerGlobalScope).postMessage(r);
 
+// Only the newest sweep runs; a new sweep or a new data set stops the current one between grid points.
+let currentSweep = 0;
+const nextTask = () => new Promise((r) => setTimeout(r, 0));
+
+async function sweep(req: Extract<Request, { type: "sweep" }>) {
+  currentSweep = req.id;
+  const t = performance.now();
+  try {
+    for (const step of engine.sweep(req.cfg, req.onlyMints)) {
+      if (currentSweep !== req.id) return;
+      reply({ id: req.id, type: "sweep-row", ...step });
+      await nextTask(); // let pending runs and newer requests in
+      if (currentSweep !== req.id) return;
+    }
+    reply({ id: req.id, type: "sweep-done", ms: Math.round(performance.now() - t) });
+  } catch (e) {
+    reply({ id: req.id, type: "error", message: (e as Error).message });
+  }
+}
+
 async function handle(req: Request) {
   try {
+    if (req.type === "sweep") return void sweep(req);
     if (req.type === "load") {
+      currentSweep = 0;
       const res = await fetch(req.url);
       if (!res.ok) throw new Error(`Couldn't load the data set (${res.status}).`);
       reply({ id: req.id, type: "loaded", meta: engine.setDataset(unpack(await res.json())) });

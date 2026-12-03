@@ -1,4 +1,5 @@
-import { lineChart } from "./chart";
+import { dumbbellChart, lineChart } from "./chart";
+import { summarize, type SweepRow } from "../engine/sweep";
 import { connectPhantom, holdings, isAddress } from "./wallet";
 import { drawdown, type Comparison, type Metrics } from "../engine/metrics";
 import { STRATEGIES } from "../engine/strategies";
@@ -26,6 +27,7 @@ worker.onmessage = (ev: MessageEvent<Response>) => {
   const r = ev.data;
   const w = waiting.get(r.id);
   if (w) { waiting.delete(r.id); w(r); return; }
+  if (r.id === latestSweep) return onSweep(r);
   if (r.id !== latestRun) return; // an older run finished after a newer one was asked for
   document.body.classList.remove("busy");
   if (r.type === "result") {
@@ -178,6 +180,7 @@ function schedule() {
   clearTimeout(timer);
   document.body.classList.add("busy");
   writeHash();
+  markSweepStale();
   timer = window.setTimeout(render, 60);
 }
 
@@ -427,6 +430,96 @@ function drawTrades() {
   box.replaceChildren(el("div", { class: "table-wrap" }, table), pager(tradesPaging, allTrades.length, "trades", drawTrades, box.closest(".card") as HTMLElement));
 }
 
+// Robustness sweep: same comparison over a grid of entry/exit settings, computed in the worker one point
+// at a time. Results stay on screen until the settings change, then they are marked as out of date.
+let latestSweep = 0;
+let sweepRows: SweepRow[] = [];
+let sweepCfg: RunConfig | null = null;
+let sweepStale = false;
+
+function runSweep() {
+  if (!meta) return;
+  sweepCfg = config();
+  sweepRows = [];
+  sweepStale = false;
+  $("sweep-card").classList.remove("stale");
+  latestSweep = ++seq;
+  const onlyMints = onlyWallet && walletMints ? [...walletMints] : null;
+  worker.postMessage({ id: latestSweep, type: "sweep", cfg: sweepCfg, onlyMints } satisfies Request);
+  ($("sweep-run") as HTMLButtonElement).disabled = true;
+  $("sweep-status").textContent = "Running…";
+  $("sweep-summary").textContent = "";
+  drawSweep();
+}
+
+function onSweep(r: Response) {
+  if (r.type === "sweep-row") {
+    sweepRows.push(r.row);
+    $("sweep-status").textContent = `Running… ${r.done} of ${r.total} settings`;
+    drawSweep();
+  } else if (r.type === "sweep-done") {
+    ($("sweep-run") as HTMLButtonElement).disabled = false;
+    $("sweep-run").textContent = "Run again";
+    $("sweep-status").textContent = `${sweepRows.length} settings, ${sweepRows.length * 2} backtests in ${(r.ms / 1000).toFixed(1)} s.`;
+    drawSweep();
+  } else if (r.type === "error") {
+    ($("sweep-run") as HTMLButtonElement).disabled = false;
+    $("sweep-status").textContent = `The sweep stopped: ${r.message}`;
+  }
+}
+
+function drawSweep() {
+  const cfg = sweepCfg;
+  if (!cfg) return;
+  const s = STRATEGIES[cfg.strategy.id];
+  const unit = cfg.strategy.id === "trend" ? "fast / slow MA" : "entry / exit channel";
+  const rows = [...sweepRows].sort((a, b) => (b.survivors.ret - b.full.ret) - (a.survivors.ret - a.full.ret));
+  $("sweep-legend").hidden = rows.length === 0;
+  dumbbellChart($("sweep-chart"), {
+    label: `${s.name}: survivors-only vs full-universe return for each ${unit} setting`,
+    nameA: "survivors only", nameB: "full universe", colorA: "var(--s2)", colorB: "var(--s1)",
+    fx: (v) => pct(v, 0),
+    rows: rows.map((r) => ({
+      label: `${r.entry} / ${r.exit}`,
+      a: r.survivors.ret,
+      b: r.full.ret,
+      highlight: r.entry === cfg.strategy.entry && r.exit === cfg.strategy.exit,
+      tip: [`Gap ${((r.survivors.ret - r.full.ret) * 100).toFixed(1)} pts`, `Trades: ${r.survivors.trades} survivors, ${r.full.trades} full`],
+    })),
+  });
+  if (!rows.length) return;
+  const m = summarize(rows);
+  const pts = (v: number) => `${(v * 100).toFixed(1)} pts`;
+  $("sweep-summary").textContent = sweepStale
+    ? "Settings changed since this sweep. Run it again to update it."
+    : `${s.name}, ${unit} (days). Survivors-only looked better in ${m.survivorsBetter} of ${m.n} settings (median gap ${pts(m.medianGap)}, smallest ${pts(m.minGap)}). Survivors-only was profitable in ${m.survivorsPositive} of ${m.n}; the full universe in ${m.fullPositive} of ${m.n}.`;
+}
+
+function markSweepStale() {
+  if (!sweepCfg || sweepStale) return;
+  sweepStale = true;
+  latestSweep = 0; // ignore whatever is still running
+  ($("sweep-run") as HTMLButtonElement).disabled = false;
+  $("sweep-run").textContent = "Run again";
+  $("sweep-status").textContent = "";
+  $("sweep-card").classList.add("stale");
+  drawSweep();
+}
+
+function resetSweep() {
+  latestSweep = 0;
+  sweepRows = [];
+  sweepCfg = null;
+  sweepStale = false;
+  ($("sweep-run") as HTMLButtonElement).disabled = false;
+  $("sweep-run").textContent = "Run the sweep";
+  $("sweep-status").textContent = "";
+  $("sweep-summary").textContent = "";
+  $("sweep-legend").hidden = true;
+  $("sweep-chart").replaceChildren();
+  $("sweep-card").classList.remove("stale");
+}
+
 function renderAssumptions(cfg: RunConfig) {
   const ds = meta!;
   const kv: [string, string][] = [
@@ -457,6 +550,7 @@ async function loadDataset(file: string) {
     return;
   }
   meta = r.meta;
+  resetSweep();
   const e = index.find((x) => x.file === file);
   // Wording from CoinGecko's attribution guide (brand.coingecko.com/resources/attribution-guide).
   $("attribution").replaceChildren(...(e && /GeckoTerminal/.test(e.source)
@@ -514,6 +608,7 @@ async function main() {
   const linked = readHash();
   setupTheme(linked.theme);
   pinControls();
+  $("sweep-run").addEventListener("click", runSweep);
   $("wallet-form").addEventListener("submit", (e) => { e.preventDefault(); checkWallet($<HTMLInputElement>("wallet-address").value); });
   $("wallet-connect").addEventListener("click", async () => {
     try {

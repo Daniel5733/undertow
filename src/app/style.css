@@ -93,6 +93,16 @@ main { max-width: 1920px; margin: 0 auto; padding: 8px clamp(16px, 2.5vw, 40px) 
 .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--text-2); margin-bottom: 8px; }
 .legend span { display: inline-flex; gap: 6px; align-items: center; }
 
+/* Robustness sweep */
+.sweep-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 10px; }
+.sweep-status { font-size: 13px; color: var(--text-2); }
+.sweep-summary { margin: 0 0 10px; font-size: 15px; max-width: 80ch; }
+.sweep-summary:empty { display: none; }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.stale .chart { opacity: .45; }
+.chart text.strong { fill: var(--text); font-weight: 600; }
+button:disabled { opacity: .6; cursor: default; filter: none; }
+
 .credit { margin: 8px 4px 0; font-size: 13px; color: var(--text-2); }
 
 /* Charts */
