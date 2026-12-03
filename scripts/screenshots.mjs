@@ -15,11 +15,15 @@ const CHROME = args.chrome ?? "C:/Program Files/Google/Chrome/Application/chrome
 const PORT = 9333;
 const OUT = "docs/screenshots";
 
-// Each shot: page settings in the link, the element to capture, and the viewport width.
+// Each shot: page settings in the link, the element to capture, and the viewport width. `click` presses a
+// button first and `until` (a JS expression) waits for its result, e.g. the robustness sweep.
 const SHOTS = [
   { file: "1-survivorship-gap.png", hash: "theme=light", selector: "#gap", width: 1440, pad: 0 },
   { file: "2-equity.png", hash: "theme=light", selector: "#chart-equity", card: true, width: 1440 },
-  { file: "3-trend-dark.png", hash: "strategy=trend&theme=dark", selector: "main", width: 1440, maxHeight: 1250 },
+  {
+    file: "3-robustness-sweep.png", hash: "strategy=trend&theme=light", selector: "#sweep-card", width: 1440,
+    click: "#sweep-run", until: "/settings, \\d+ backtests/.test(document.getElementById('sweep-status').textContent)",
+  },
   { file: "4-stats-and-fate.png", hash: "theme=light", selector: ".grid2", width: 1440 },
 ];
 
@@ -59,6 +63,13 @@ try {
       if (document.body && document.body.dataset.timing && !document.body.classList.contains("busy")) return res(true);
       if (Date.now() - t0 > 120000) return res(false); setTimeout(poll, 250); })(); })`);
     if (!ready) throw new Error(`timed out waiting for results (${shot.file})`);
+    if (shot.click) {
+      await evaluate(`document.querySelector(${JSON.stringify(shot.click)}).click()`);
+      const done = await evaluate(`new Promise((res) => { const t0 = Date.now(); (function poll() {
+        if (${shot.until}) return res(true);
+        if (Date.now() - t0 > 180000) return res(false); setTimeout(poll, 250); })(); })`);
+      if (!done) throw new Error(`timed out after clicking ${shot.click} (${shot.file})`);
+    }
     await sleep(600); // fonts and the last paint
     const box = await evaluate(`(() => { let el = document.querySelector(${JSON.stringify(shot.selector)});
       ${shot.card ? "el = el.closest('.card') || el;" : ""}

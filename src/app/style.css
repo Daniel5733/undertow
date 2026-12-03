@@ -47,6 +47,8 @@ a { color: var(--link); }
 .brand svg { width: 40px; height: 40px; flex: none; fill: none; stroke: var(--brand-mark); stroke-width: 3; stroke-linecap: round; }
 .brand h1 { font-size: 28px; line-height: 1.1; }
 .brand p { margin: 2px 0 0; color: var(--text-2); font-size: 14px; }
+.intro { flex: 1 1 100%; order: 3; margin: 0; max-width: 92ch; font-size: 14px; color: var(--text-2); line-height: 1.55; }
+.intro a { white-space: nowrap; }
 .top-tools { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
 .dataset { font-size: 13px; color: var(--text-2); display: flex; gap: 8px; align-items: center; min-width: 0; }
 .dataset select { max-width: min(420px, 70vw); }
