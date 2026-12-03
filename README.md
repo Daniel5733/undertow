@@ -86,7 +86,6 @@ npm run build   # static site in dist/; copy public/data along, and serve /api/r
 - `src/app/` — the web app, no framework: `main.ts` (page), `worker.ts` + `compute.ts` (data and backtests in a Web Worker), `chart.ts` (SVG charts), `pager.ts` (table pagination), `wallet.ts` (read-only wallet check).
 - `server/rpc-proxy.ts` — the read-only Solana RPC relay; `vite.config.ts` mounts it for `dev` and `preview`.
 - `scripts/fetch-data.mjs` — builds `public/data/*.json` from the API (`--repack` and `--enrich` maintain existing files); `scripts/screenshots.mjs` — takes the screenshots in `docs/screenshots/` from a running dev server.
-- `docs/demo-video.md` — script for the demo video.
 - `tests/` — Vitest.
 
 ## Limits
