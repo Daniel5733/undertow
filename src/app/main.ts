@@ -1,4 +1,6 @@
 import { lineChart } from "./chart";
+import { connectPhantom, holdings, isAddress } from "./wallet";
+import { dataEnd, prepare } from "../engine/backtest";
 import { compare, drawdown, type Comparison, type Metrics } from "../engine/metrics";
 import { STRATEGIES } from "../engine/strategies";
 import type { Dataset, Result, RunConfig, StrategyId } from "../engine/types";
@@ -108,11 +110,65 @@ function align(days: number[], r: Result): (number | null)[] {
   return days.map((d) => (m.has(d) ? (last = m.get(d)!) : last));
 }
 
+/** Mints from the checked wallet; when set and "only my tokens" is on, the backtest runs on those pools only. */
+let walletMints: Set<string> | null = null;
+let onlyWallet = false;
+
+function activeDataset(): Dataset {
+  if (!dataset || !walletMints || !onlyWallet) return dataset!;
+  return { ...dataset, pools: dataset.pools.filter((p) => walletMints!.has(p.baseAddress)) };
+}
+
+async function checkWallet(address: string) {
+  const out = $("wallet-result");
+  if (!isAddress(address)) { out.replaceChildren(el("p", { class: "sub", text: "That doesn't look like a Solana address." })); return; }
+  out.replaceChildren(el("p", { class: "sub", text: "Reading token accounts…" }));
+  try {
+    const hs = await holdings(address.trim());
+    walletMints = new Set(hs.map((h) => h.mint));
+    renderWallet(hs);
+  } catch (e) {
+    out.replaceChildren(el("p", { class: "sub", text: `Couldn't read the wallet: ${(e as Error).message}` }));
+  }
+}
+
+function renderWallet(hs: { mint: string; amount: number }[]) {
+  const out = $("wallet-result");
+  const ds = dataset!;
+  const cfg = config();
+  const end = dataEnd(ds.pools);
+  const byMint = new Map(ds.pools.map((p) => [p.baseAddress, p]));
+  const rows = hs.map((h) => {
+    const p = byMint.get(h.mint);
+    if (!p) return { h, p, status: "not in this data set", value: NaN };
+    const dead = prepare(p, cfg, end).diedLater;
+    const last = p.bars[p.bars.length - 1];
+    return { h, p, status: dead ? "dead" : "trading", value: dead ? 0 : h.amount * last.c };
+  }).sort((a, b) => (b.p ? 1 : 0) - (a.p ? 1 : 0) || (b.value || 0) - (a.value || 0));
+  const matched = rows.filter((r) => r.p).length;
+  const dead = rows.filter((r) => r.status === "dead").length;
+  const summary = el("p", { class: "sub", text: `${hs.length} tokens in the wallet · ${matched} in this data set · ${dead} of them dead.` });
+  const toggle = el("label", { class: "toggle" });
+  const box = el("input", { type: "checkbox" }) as HTMLInputElement;
+  box.checked = onlyWallet;
+  box.disabled = matched === 0;
+  box.addEventListener("change", () => { onlyWallet = box.checked; schedule(); });
+  toggle.append(box, `Backtest only the ${matched} tokens from this wallet`);
+  const table = el("table", {},
+    el("thead", {}, el("tr", {}, ...["Token", "Balance", "Status", "Value at last close"].map((h, i) => el("th", { class: i === 1 || i === 3 ? "num" : "", text: h })))),
+    el("tbody", {}, ...rows.slice(0, 50).map((r) => el("tr", {},
+      el("td", {}, r.p ? r.p.baseSymbol : el("span", { class: "mono", text: `${r.h.mint.slice(0, 4)}…${r.h.mint.slice(-4)}` })),
+      el("td", { class: "num", text: r.h.amount.toLocaleString("en-US", { maximumSignificantDigits: 6 }) }),
+      el("td", {}, r.status === "dead" ? el("span", { class: "tag dead", text: "dead" }) : r.status),
+      el("td", { class: "num", text: Number.isFinite(r.value) ? usd(r.value) : "—" })))));
+  out.replaceChildren(summary, el("div", { class: "table-wrap" }, table), toggle);
+}
+
 function render() {
   document.body.classList.remove("busy");
   if (!dataset) return;
   const cfg = config();
-  const c = compare(dataset, cfg);
+  const c = compare(activeDataset(), cfg);
   renderGap(c, cfg);
   const days = c.all.result.days;
   const legend = $("legend-equity");
@@ -253,6 +309,16 @@ async function loadDataset(file: string) {
 async function main() {
   buildControls();
   applyStrategyDefaults();
+  $("wallet-form").addEventListener("submit", (e) => { e.preventDefault(); checkWallet($<HTMLInputElement>("wallet-address").value); });
+  $("wallet-connect").addEventListener("click", async () => {
+    try {
+      const addr = await connectPhantom();
+      $<HTMLInputElement>("wallet-address").value = addr;
+      await checkWallet(addr);
+    } catch (e) {
+      $("wallet-result").replaceChildren(el("p", { class: "sub", text: (e as Error).message }));
+    }
+  });
   try {
     index = await (await fetch("data/index.json")).json();
   } catch {
