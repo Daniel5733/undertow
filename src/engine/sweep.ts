@@ -4,10 +4,11 @@ import { run } from "./backtest";
 import { metrics, survivorsOnly } from "./metrics";
 import type { Dataset, RunConfig, StrategyId, StrategyParams } from "./types";
 
-/** Entry/exit values tried for each rule. Breakout: entry channel > exit channel; trend: fast MA < slow MA. */
+/** Entry/exit values tried for each rule. Breakout: entry channel > exit channel; trend: fast MA < slow MA; dip: RSI period x exit MA. */
 export const SWEEP_GRID: Record<StrategyId, { entry: number[]; exit: number[]; valid: (entry: number, exit: number) => boolean }> = {
   breakout: { entry: [10, 20, 30, 55], exit: [5, 10, 20], valid: (en, ex) => ex < en },
   trend: { entry: [5, 10, 20], exit: [30, 50, 100], valid: (en, ex) => en < ex },
+  dip: { entry: [7, 14, 21], exit: [5, 10, 20], valid: () => true },
 };
 
 export function sweepCombos(s: StrategyParams): StrategyParams[] {
