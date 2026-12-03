@@ -1,4 +1,7 @@
-import { atr, priorHigh, priorLow, sma } from "./indicators";
+import { atr, priorHigh, priorLow, rsi, sma } from "./indicators";
+
+/** RSI level below which the dip rule calls a token oversold. */
+export const DIP_OVERSOLD = 30;
 import type { Bar, StrategyParams } from "./types";
 
 /** Signals evaluated at each bar's close; the engine executes them at the next open. */
@@ -20,6 +23,16 @@ export function signals(bars: Bar[], p: StrategyParams): Signals {
       stop,
     };
   }
+  if (p.id === "dip") {
+    // Buy the dip: enter when RSI climbs back above the oversold line, exit on a close above the exit MA.
+    const r = rsi(bars, p.entry);
+    const ma = sma(bars, p.exit);
+    return {
+      enter: bars.map((_, i) => r[i - 1] < DIP_OVERSOLD && r[i] >= DIP_OVERSOLD),
+      exit: bars.map((b, i) => b.c > ma[i]),
+      stop,
+    };
+  }
   const fast = sma(bars, p.entry);
   const slow = sma(bars, p.exit);
   return {
@@ -29,17 +42,26 @@ export function signals(bars: Bar[], p: StrategyParams): Signals {
   };
 }
 
-export const STRATEGIES: Record<StrategyParams["id"], { name: string; entryLabel: string; exitLabel: string; defaults: StrategyParams }> = {
+export const STRATEGIES: Record<StrategyParams["id"], { name: string; entryLabel: string; exitLabel: string; pairLabel: string; defaults: StrategyParams }> = {
   breakout: {
     name: "Channel breakout",
     entryLabel: "Entry channel (days)",
     exitLabel: "Exit channel (days)",
+    pairLabel: "entry / exit channel",
     defaults: { id: "breakout", entry: 20, exit: 10, atrStop: 2 },
   },
   trend: {
     name: "Moving-average trend",
     entryLabel: "Fast MA (days)",
     exitLabel: "Slow MA (days)",
+    pairLabel: "fast / slow MA",
     defaults: { id: "trend", entry: 10, exit: 30, atrStop: 3 },
+  },
+  dip: {
+    name: "Buy the dip (RSI)",
+    entryLabel: "RSI period (days)",
+    exitLabel: "Exit MA (days)",
+    pairLabel: "RSI period / exit MA",
+    defaults: { id: "dip", entry: 14, exit: 10, atrStop: 3 },
   },
 };

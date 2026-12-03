@@ -16,10 +16,11 @@ On 1,818 long-tail Solana pools created between January 2025 and May 2026, 1,713
 |---|---|---|---|
 | Channel breakout 20/10 | −39.5% (153 trades) | −81.3% (304 trades) | 41.8 pts |
 | Moving-average trend 10/30 | **+47.8%** (114 trades) | **−39.6%** (200 trades) | 87.4 pts |
+| Buy the dip, RSI 14 / exit MA 10 | −8.5% (43 trades) | −19.2% (122 trades) | 10.7 pts |
 
-The trend rule looks profitable on survivors and loses 40% once the tokens that died are back in the data.
+The trend rule looks profitable on survivors and loses 40% once the tokens that died are back in the data. The dip-buying rule shows the mechanism most plainly: with the dead tokens included it takes almost three times as many trades, and 79 of its 122 trades were in tokens that later died. Many of the dips it bought were the start of the end.
 
-The gap is not an artefact of one setting. The app's robustness sweep reruns the comparison over a grid of entry/exit settings with everything else unchanged: survivors-only looks better in **9 of 9** breakout settings (median gap 31.7 pts, smallest 26.0) and **9 of 9** trend settings (median gap 29.5 pts, smallest 17.8). On survivors, the trend rule is profitable in 5 of 9 settings, up to +132.6%; on the full universe, in none. Buying each of the 809 tokens on the first day it became tradable under the default rules (pool at least 7 days old, 7-day average volume of $50,000 or more) and holding to the end gives a median outcome of −100%.
+The gap is not an artefact of one setting. The app's robustness sweep reruns the comparison over a grid of entry/exit settings with everything else unchanged: survivors-only looks better in **9 of 9** breakout settings (median gap 31.7 pts, smallest 26.0) **9 of 9** trend settings (median gap 29.5 pts, smallest 17.8) and **9 of 9** dip settings (median gap 12.5 pts, smallest 5.1). On survivors, the trend rule is profitable in 5 of 9 settings, up to +132.6%; on the full universe, in none. Buying each of the 809 tokens on the first day it became tradable under the default rules (pool at least 7 days old, 7-day average volume of $50,000 or more) and holding to the end gives a median outcome of −100%.
 
 These are historical results on one sample of pools; they say nothing about future returns, and Undertow is a research tool, not financial advice. Every number above can be reproduced in the app, and changed: all settings are editable.
 
@@ -33,7 +34,7 @@ These are historical results on one sample of pools; they say nothing about futu
 - **If you had bought everything.** The fate of every token bought on its first eligible day: how many died, the median and the average outcome.
 - **Robustness sweep.** One click reruns the comparison for every entry/exit setting in a grid (18 backtests, in the worker) and plots survivors-only against the full universe for each, so you can see whether the gap holds beyond the settings you picked.
 - **Your own wallet.** Connect Phantom or paste any Solana address: Undertow shows which of your tokens are still trading and which are dead, and can backtest only those. Read-only.
-- **Everything adjustable in the browser.** Strategy (channel breakout or moving-average trend), sizing, costs, universe filters and the test window. Backtests run in a Web Worker, so the page stays responsive, and the settings live in the URL, so a link reopens the same backtest (for example `#strategy=trend&risk=2`).
+- **Everything adjustable in the browser.** Strategy (channel breakout, moving-average trend, or buying RSI dips), sizing, costs, universe filters and the test window. Backtests run in a Web Worker, so the page stays responsive, and the settings live in the URL, so a link reopens the same backtest (for example `#strategy=trend&risk=2`).
 
 ![Strategy stats and the fate of every token](docs/screenshots/4-stats-and-fate.png)
 

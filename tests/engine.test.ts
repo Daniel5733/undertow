@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { impactOf, run } from "../src/engine/backtest";
 import { buyAndHold, compare, metrics } from "../src/engine/metrics";
-import { signals } from "../src/engine/strategies";
+import { STRATEGIES, signals } from "../src/engine/strategies";
 import type { Bar, Dataset, Pool, RunConfig } from "../src/engine/types";
 
 const DAY = 86_400;
@@ -47,12 +47,20 @@ describe("engine", () => {
     expect(tr.riskUsd).toBeCloseTo(100, 6); // 1% of 10 000, no costs
   });
 
-  it("signals never look ahead", () => {
-    const b = bars(flatThenUp(60));
-    const full = signals(b, NO_COSTS.strategy);
-    const cut = signals(b.slice(0, 35), NO_COSTS.strategy);
-    expect(full.enter.slice(0, 35)).toEqual(cut.enter);
-    expect(full.stop.slice(0, 35)).toEqual(cut.stop);
+  it("signals never look ahead, for every rule", () => {
+    // Up, down and up again, so every rule has entries and exits in the window.
+    const rows = [...flatThenUp(60), ...flatThenUp(60).map(([o, h, l, c]) => [400 - o, 400 - l, 400 - h, 400 - c] as [number, number, number, number]), ...flatThenUp(40)];
+    const b = bars(rows);
+    for (const id of ["breakout", "trend", "dip"] as const) {
+      const p = { ...STRATEGIES[id].defaults };
+      const full = signals(b, p);
+      for (const cutAt of [35, 90, 130]) {
+        const cut = signals(b.slice(0, cutAt), p);
+        expect(full.enter.slice(0, cutAt), `${id} enter @${cutAt}`).toEqual(cut.enter);
+        expect(full.exit.slice(0, cutAt), `${id} exit @${cutAt}`).toEqual(cut.exit);
+        expect(full.stop.slice(0, cutAt), `${id} stop @${cutAt}`).toEqual(cut.stop);
+      }
+    }
   });
 
   it("a gap below the stop exits at the open and loses more than planned", () => {

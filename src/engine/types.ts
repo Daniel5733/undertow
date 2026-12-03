@@ -33,12 +33,12 @@ export interface Dataset {
   pools: Pool[];
 }
 
-export type StrategyId = "breakout" | "trend";
+export type StrategyId = "breakout" | "trend" | "dip";
 
 export interface StrategyParams {
   id: StrategyId;
-  entry: number; // breakout: channel days; trend: fast MA
-  exit: number; // breakout: exit channel days; trend: slow MA
+  entry: number; // breakout: channel days; trend: fast MA; dip: RSI period
+  exit: number; // breakout: exit channel days; trend: slow MA; dip: exit MA
   atrStop: number; // initial stop distance in ATRs
 }
 

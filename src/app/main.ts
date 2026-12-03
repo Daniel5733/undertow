@@ -472,7 +472,7 @@ function drawSweep() {
   const cfg = sweepCfg;
   if (!cfg) return;
   const s = STRATEGIES[cfg.strategy.id];
-  const unit = cfg.strategy.id === "trend" ? "fast / slow MA" : "entry / exit channel";
+  const unit = s.pairLabel;
   const rows = [...sweepRows].sort((a, b) => (b.survivors.ret - b.full.ret) - (a.survivors.ret - a.full.ret));
   $("sweep-legend").hidden = rows.length === 0;
   dumbbellChart($("sweep-chart"), {
