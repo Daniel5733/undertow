@@ -24,6 +24,7 @@
         <p>Backtest Solana DEX strategies on every pool, including the ones that died.</p>
       </div>
     </div>
+    <p class="intro">A backtest run only on the tokens that still trade today never meets the ones that rugged or faded to zero, so it looks better than reality. Undertow keeps the dead pools in the data and runs the same rules with and without them. <a href="#assumptions-card" id="to-assumptions">How the data is built</a> · <a href="https://github.com/Daniel5733/undertow" target="_blank" rel="noopener">Source on GitHub</a></p>
     <div class="top-tools">
       <label class="dataset">Data set <select id="dataset"></select></label>
       <div class="theme" role="group" aria-label="Colour theme">
@@ -86,7 +87,7 @@
         <p class="sub">Every fill includes the pool fee and price impact. Tokens marked <span class="tag dead">died</span> stopped trading before the end of the data.</p>
         <div id="trades"></div>
       </div>
-      <div class="card">
+      <div class="card" id="assumptions-card">
         <h2>Assumptions</h2>
         <div id="assumptions"></div>
       </div>

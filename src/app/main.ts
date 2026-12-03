@@ -609,6 +609,8 @@ async function main() {
   setupTheme(linked.theme);
   pinControls();
   $("sweep-run").addEventListener("click", runSweep);
+  // In-page link that must not replace the settings kept in the URL hash.
+  $("to-assumptions").addEventListener("click", (e) => { e.preventDefault(); $("assumptions-card").scrollIntoView({ behavior: "smooth", block: "start" }); });
   $("wallet-form").addEventListener("submit", (e) => { e.preventDefault(); checkWallet($<HTMLInputElement>("wallet-address").value); });
   $("wallet-connect").addEventListener("click", async () => {
     try {
