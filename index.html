@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Undertow · Solana backtester that keeps the dead tokens</title>
   <meta name="description" content="Backtest trading rules on Solana DEX pools, including the tokens that died. See how much a survivor-only backtest flatters a strategy.">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M2 12c5-6 9 6 14 0s9 6 14 0M2 21c5-6 9 6 14 0s9 6 14 0' fill='none' stroke='%232a78d6' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M2 12c5-6 9 6 14 0s9 6 14 0M2 21c5-6 9 6 14 0s9 6 14 0' fill='none' stroke='%234BCC00' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
   <script>
     // Apply the saved theme before first paint so dark mode doesn't flash white.
     try { const t = localStorage.getItem("undertow-theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch {}
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700&family=Hanken+Grotesk:wght@400;600&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap">
   <link rel="stylesheet" href="/src/app/style.css">
 </head>
 <body>
@@ -38,7 +38,10 @@
     <aside class="controls" id="controls" aria-label="Backtest settings"></aside>
 
     <section class="results" id="results">
-      <div class="card hero" id="gap"></div>
+      <div>
+        <div class="card hero" id="gap"></div>
+        <p class="credit" id="attribution"></p>
+      </div>
       <div class="card">
         <h2>Equity: full universe vs survivors only</h2>
         <p class="sub">Same rules, same costs. The only difference is whether the tokens that died are in the data.</p>
@@ -77,7 +80,7 @@
   </main>
 
   <footer>
-    <p id="attribution"></p>
+    <p>Undertow is an independent project, not affiliated with or endorsed by CoinGecko.</p>
     <p>Undertow is a research tool, not financial advice. Past results, even honest ones, do not predict future returns.</p>
   </footer>
   <script type="module" src="/src/app/main.ts"></script>

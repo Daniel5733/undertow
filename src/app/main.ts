@@ -325,8 +325,10 @@ async function loadDataset(file: string) {
   document.body.classList.add("busy");
   ({ dataset, excluded } = longTailOnly(unpack(await (await fetch(`data/${file}`)).json())));
   const e = index.find((x) => x.file === file);
-  $("attribution").replaceChildren("Market data: ", el("a", { href: "https://www.coingecko.com/en/api", target: "_blank", rel: "noopener", text: "CoinGecko API" }),
-    ` (onchain Solana pool data${e && /GeckoTerminal/.test(e.source) ? ", via GeckoTerminal" : ""}).`);
+  // Wording from CoinGecko's attribution guide (brand.coingecko.com/resources/attribution-guide).
+  $("attribution").replaceChildren(...(e && /GeckoTerminal/.test(e.source)
+    ? ["On-chain data provided by ", el("a", { href: "https://www.geckoterminal.com", target: "_blank", rel: "noopener", text: "GeckoTerminal" }), "."]
+    : ["On-chain data powered by ", el("a", { href: "https://www.coingecko.com/en/api", target: "_blank", rel: "noopener", text: "CoinGecko API" }), "."]));
   render();
 }
 
