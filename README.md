@@ -17,7 +17,9 @@ On 1,818 long-tail Solana pools created between January 2025 and May 2026, 1,713
 | Channel breakout 20/10 | −39.5% (153 trades) | −81.3% (304 trades) | 41.8 pts |
 | Moving-average trend 10/30 | **+47.8%** (114 trades) | **−39.6%** (200 trades) | 87.4 pts |
 
-The trend rule looks profitable on survivors and loses 40% once the tokens that died are back in the data. Buying each of the 809 tokens on the first day it became tradable under the default rules (pool at least 7 days old, 7-day average volume of $50,000 or more) and holding to the end gives a median outcome of −100%.
+The trend rule looks profitable on survivors and loses 40% once the tokens that died are back in the data.
+
+The gap is not an artefact of one setting. The app's robustness sweep reruns the comparison over a grid of entry/exit settings with everything else unchanged: survivors-only looks better in **9 of 9** breakout settings (median gap 31.7 pts, smallest 26.0) and **9 of 9** trend settings (median gap 29.5 pts, smallest 17.8). On survivors, the trend rule is profitable in 5 of 9 settings, up to +132.6%; on the full universe, in none. Buying each of the 809 tokens on the first day it became tradable under the default rules (pool at least 7 days old, 7-day average volume of $50,000 or more) and holding to the end gives a median outcome of −100%.
 
 These are historical results on one sample of pools; they say nothing about future returns, and Undertow is a research tool, not financial advice. Every number above can be reproduced in the app, and changed: all settings are editable.
 
@@ -29,6 +31,7 @@ These are historical results on one sample of pools; they say nothing about futu
 - **Honest execution.** Signal at the daily close, fill at the next open. Pool fee plus square-root price impact on every fill, orders capped at a share of the 7-day volume, stops checked within the day with gaps filled at the open.
 - **Dead pools stay dead.** A pool whose 30-day volume falls below a threshold can't be traded: positions in it are valued at 0 and written off if still held at the end ("stuck").
 - **If you had bought everything.** The fate of every token bought on its first eligible day: how many died, the median and the average outcome.
+- **Robustness sweep.** One click reruns the comparison for every entry/exit setting in a grid (18 backtests, in the worker) and plots survivors-only against the full universe for each, so you can see whether the gap holds beyond the settings you picked.
 - **Your own wallet.** Connect Phantom or paste any Solana address: Undertow shows which of your tokens are still trading and which are dead, and can backtest only those. Read-only.
 - **Everything adjustable in the browser.** Strategy (channel breakout or moving-average trend), sizing, costs, universe filters and the test window. Backtests run in a Web Worker, so the page stays responsive, and the settings live in the URL, so a link reopens the same backtest (for example `#strategy=trend&risk=2`).
 
@@ -82,7 +85,7 @@ npm run build   # static site in dist/; copy public/data along, and serve /api/r
 
 ## Project layout
 
-- `src/engine/` — the backtester, framework-free TypeScript: `backtest.ts` (portfolio engine, per-pool indicator cache), `strategies.ts`, `indicators.ts`, `metrics.ts` (metrics, survivor-only comparison, buy-and-hold fate), `universe.ts` (what counts as long tail), `data.ts` (compact file format).
+- `src/engine/` — the backtester, framework-free TypeScript: `backtest.ts` (portfolio engine, per-pool indicator cache), `strategies.ts`, `indicators.ts`, `metrics.ts` (metrics, survivor-only comparison, buy-and-hold fate), `sweep.ts` (robustness grid), `universe.ts` (what counts as long tail), `data.ts` (compact file format).
 - `src/app/` — the web app, no framework: `main.ts` (page), `worker.ts` + `compute.ts` (data and backtests in a Web Worker), `chart.ts` (SVG charts), `pager.ts` (table pagination), `wallet.ts` (read-only wallet check).
 - `server/rpc-proxy.ts` — the read-only Solana RPC relay; `vite.config.ts` mounts it for `dev` and `preview`.
 - `scripts/fetch-data.mjs` — builds `public/data/*.json` from the API (`--repack` and `--enrich` maintain existing files); `scripts/screenshots.mjs` — takes the screenshots in `docs/screenshots/` from a running dev server.

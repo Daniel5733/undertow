@@ -1,7 +1,8 @@
 // Everything the page asks of the data, with no DOM: runs inside the Web Worker (worker.ts) so the
 // 50 MB data set and the backtests never block the page. Kept separate from the worker so tests can call it.
 import { dataEnd, prepare } from "../engine/backtest";
-import { compare, type Comparison } from "../engine/metrics";
+import { compare, survivorsOnly, type Comparison } from "../engine/metrics";
+import { sweepCombos, sweepOne, type SweepRow } from "../engine/sweep";
 import type { Dataset, RunConfig } from "../engine/types";
 import { longTailOnly, type Excluded } from "../engine/universe";
 
@@ -26,12 +27,15 @@ export interface WalletRow {
 export type Request =
   | { id: number; type: "load"; url: string }
   | { id: number; type: "run"; cfg: RunConfig; onlyMints: string[] | null }
-  | { id: number; type: "wallet"; cfg: RunConfig; holdings: { mint: string; amount: number }[] };
+  | { id: number; type: "wallet"; cfg: RunConfig; holdings: { mint: string; amount: number }[] }
+  | { id: number; type: "sweep"; cfg: RunConfig; onlyMints: string[] | null };
 
 export type Response =
   | { id: number; type: "loaded"; meta: DatasetMeta }
   | { id: number; type: "result"; comparison: Comparison; ms: number }
   | { id: number; type: "wallet"; rows: WalletRow[] }
+  | { id: number; type: "sweep-row"; row: SweepRow; done: number; total: number }
+  | { id: number; type: "sweep-done"; ms: number }
   | { id: number; type: "error"; message: string };
 
 export class Engine {
@@ -45,10 +49,22 @@ export class Engine {
   }
 
   run(cfg: RunConfig, onlyMints: string[] | null): Comparison {
+    return compare(this.active(onlyMints), cfg);
+  }
+
+  /** Robustness sweep, one grid point per step, so the worker can answer other requests in between. */
+  *sweep(cfg: RunConfig, onlyMints: string[] | null): Generator<{ row: SweepRow; done: number; total: number }> {
+    const ds = this.active(onlyMints);
+    const survivors = survivorsOnly(ds, cfg);
+    const combos = sweepCombos(cfg.strategy);
+    for (let i = 0; i < combos.length; i++) yield { row: sweepOne(ds, cfg, combos[i], survivors), done: i + 1, total: combos.length };
+  }
+
+  private active(onlyMints: string[] | null): Dataset {
     const ds = this.need();
-    if (!onlyMints) return compare(ds, cfg);
+    if (!onlyMints) return ds;
     const keep = new Set(onlyMints);
-    return compare({ ...ds, pools: ds.pools.filter((p) => keep.has(p.baseAddress)) }, cfg);
+    return { ...ds, pools: ds.pools.filter((p) => keep.has(p.baseAddress)) };
   }
 
   wallet(cfg: RunConfig, holdings: { mint: string; amount: number }[]): WalletRow[] {

@@ -19,7 +19,7 @@ export interface ChartOptions {
 }
 
 const NS = "http://www.w3.org/2000/svg";
-const charts = new Map<HTMLElement, ChartOptions>();
+const charts = new Map<HTMLElement, () => void>(); // element -> its redraw
 // Widths come from a ResizeObserver, so drawing never forces a layout of the whole page.
 const widths = new Map<HTMLElement, number>(); // latest observed width
 const drawnAt = new Map<HTMLElement, number>(); // width each chart was last drawn at
@@ -32,7 +32,7 @@ const resizer = typeof ResizeObserver !== "undefined"
       widths.set(el, w);
       if (Math.max(280, w) === drawnAt.get(el)) continue;
       clearTimeout(timers.get(el));
-      timers.set(el, window.setTimeout(() => { const o = charts.get(el); if (o) draw(el, o); }, 120));
+      timers.set(el, window.setTimeout(() => charts.get(el)?.(), 120));
     }
   })
   : null;
@@ -59,7 +59,7 @@ const month = (t: number) => monthFmt.format(t * 1000);
 
 export function lineChart(el: HTMLElement, o: ChartOptions) {
   if (!charts.has(el)) resizer?.observe(el);
-  charts.set(el, o);
+  charts.set(el, () => draw(el, o));
   draw(el, o);
 }
 
@@ -156,4 +156,103 @@ function draw(el: HTMLElement, o: ChartOptions) {
   };
   root.addEventListener("pointermove", (e) => show((e as PointerEvent).clientX, (e as PointerEvent).clientY));
   root.addEventListener("pointerleave", () => { tip.style.display = "none"; cross.setAttribute("visibility", "hidden"); });
+}
+
+// Dumbbell chart: one row per item, two values per row on a shared horizontal axis, joined by a line.
+// Used for the robustness sweep: survivors-only vs full universe for each grid setting.
+export interface DumbbellRow {
+  label: string;
+  a: number; // first value (drawn with colorA)
+  b: number;
+  highlight?: boolean; // e.g. the current setting
+  tip: string[]; // tooltip lines after the title
+}
+
+export interface DumbbellOptions {
+  rows: DumbbellRow[];
+  nameA: string;
+  nameB: string;
+  colorA: string;
+  colorB: string;
+  fx: (v: number) => string;
+  label: string;
+}
+
+export function dumbbellChart(el: HTMLElement, o: DumbbellOptions) {
+  if (!charts.has(el)) resizer?.observe(el);
+  charts.set(el, () => drawDumbbell(el, o));
+  drawDumbbell(el, o);
+}
+
+function drawDumbbell(el: HTMLElement, o: DumbbellOptions) {
+  const W = Math.max(280, widths.get(el) || el.clientWidth || 800);
+  drawnAt.set(el, W);
+  el.replaceChildren();
+  if (!o.rows.length) return;
+  const narrow = W < 560;
+  const ROW = 34;
+  const M = { l: narrow ? 64 : 84, r: 16, t: 8, b: 30 };
+  const H = M.t + o.rows.length * ROW + M.b;
+  let lo = 0, hi = 0;
+  for (const r of o.rows) { lo = Math.min(lo, r.a, r.b); hi = Math.max(hi, r.a, r.b); }
+  if (lo === hi) { lo -= 0.1; hi += 0.1; }
+  const step = niceStep(hi - lo, narrow ? 4 : 6);
+  lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
+  const xs = (v: number) => M.l + ((v - lo) / (hi - lo)) * (W - M.l - M.r);
+  const yc = (i: number) => M.t + i * ROW + ROW / 2;
+  const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "img", "aria-label": o.label });
+
+  for (let v = lo; v <= hi + step / 2; v += step) {
+    const zero = Math.abs(v) < step / 1e6;
+    root.append(svg("line", { x1: xs(v), x2: xs(v), y1: M.t, y2: H - M.b, stroke: zero ? "var(--muted)" : "var(--grid)", "stroke-width": zero ? 1.5 : 1 }));
+    const t = svg("text", { x: xs(v), y: H - 10, "text-anchor": "middle" });
+    t.textContent = o.fx(zero ? 0 : v);
+    root.append(t);
+  }
+  const hits: SVGElement[] = [];
+  o.rows.forEach((r, i) => {
+    const y = yc(i);
+    if (r.highlight) root.append(svg("rect", { x: 0, y: y - ROW / 2 + 2, width: W, height: ROW - 4, rx: 6, fill: "var(--soft)" }));
+    const lab = svg("text", { x: M.l - 12, y: y + 4, "text-anchor": "end", class: r.highlight ? "strong" : "" });
+    lab.textContent = r.label;
+    root.append(lab);
+    root.append(svg("line", { x1: xs(r.a), x2: xs(r.b), y1: y, y2: y, stroke: "var(--muted)", "stroke-width": 2, "stroke-linecap": "round" }));
+    root.append(svg("circle", { cx: xs(r.a), cy: y, r: 6, fill: o.colorA, stroke: "var(--surface)", "stroke-width": 2 }));
+    root.append(svg("circle", { cx: xs(r.b), cy: y, r: 6, fill: o.colorB, stroke: "var(--surface)", "stroke-width": 2 }));
+    const hit = svg("rect", { x: 0, y: y - ROW / 2, width: W, height: ROW, fill: "transparent" });
+    hit.setAttribute("aria-label", `${r.label}: ${o.nameA} ${o.fx(r.a)}, ${o.nameB} ${o.fx(r.b)}`);
+    hits.push(hit);
+    root.append(hit);
+  });
+  el.append(root);
+
+  const tip = document.createElement("div");
+  tip.className = "tip";
+  el.append(tip);
+  hits.forEach((hit, i) => {
+    const r = o.rows[i];
+    hit.addEventListener("pointerenter", () => {
+      tip.replaceChildren(Object.assign(document.createElement("div"), { className: "tip-title", textContent: r.label }));
+      for (const [name, v, color] of [[o.nameA, r.a, o.colorA], [o.nameB, r.b, o.colorB]] as const) {
+        const row = document.createElement("div");
+        row.className = "tip-row";
+        const key = document.createElement("span");
+        key.className = "key";
+        key.style.background = color;
+        const b = document.createElement("b");
+        b.textContent = o.fx(v);
+        const n = document.createElement("span");
+        n.textContent = name;
+        row.append(key, b, n);
+        tip.append(row);
+      }
+      for (const line of r.tip) tip.append(Object.assign(document.createElement("div"), { className: "tip-title", textContent: line }));
+      tip.style.display = "block";
+      const x = Math.max(r.a, r.b);
+      const px = xs(x) + 14;
+      tip.style.left = `${px + tip.offsetWidth > W ? Math.max(0, xs(Math.min(r.a, r.b)) - 14 - tip.offsetWidth) : px}px`;
+      tip.style.top = `${Math.max(0, Math.min(yc(i) - 20, H - tip.offsetHeight))}px`;
+    });
+    hit.addEventListener("pointerleave", () => { tip.style.display = "none"; });
+  });
 }

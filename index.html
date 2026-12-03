@@ -56,6 +56,20 @@
         <div class="card"><h2>Strategy stats</h2><div id="stats"></div></div>
         <div class="card"><h2>If you had bought every token</h2><p class="sub" id="fate-sub"></p><div id="fate"></div></div>
       </div>
+      <div class="card" id="sweep-card">
+        <h2>Does the gap hold across settings?</h2>
+        <p class="sub">Runs the same comparison for every entry and exit setting in a grid, keeping your costs, sizing, universe and window. If survivors-only looks better almost everywhere, the gap isn't luck of one setting.</p>
+        <div class="sweep-head">
+          <button type="button" id="sweep-run">Run the sweep</button>
+          <span class="sweep-status" id="sweep-status" aria-live="polite"></span>
+        </div>
+        <p class="sweep-summary" id="sweep-summary"></p>
+        <div class="legend" id="sweep-legend" hidden>
+          <span><i class="dot" style="background:var(--s2)"></i>Survivors only</span>
+          <span><i class="dot" style="background:var(--s1)"></i>Full universe (incl. dead pools)</span>
+        </div>
+        <div class="chart" id="sweep-chart"></div>
+      </div>
       <div class="card" id="wallet-card">
         <h2>Check your own wallet</h2>
         <p class="sub">Undertow reads which tokens a Solana address holds and shows which of them are still alive in the data. Read-only: no signature, no transaction.</p>
