@@ -16,7 +16,7 @@ On 1,818 long-tail Solana pools created between January 2025 and May 2026, 1,713
 |---|---|---|---|
 | Channel breakout 20/10 | −39.5% (153 trades) | −81.3% (304 trades) | 41.8 pts |
 | Moving-average trend 10/30 | **+47.8%** (114 trades) | **−39.6%** (200 trades) | 87.4 pts |
-| Buy the dip, RSI 14 / exit MA 10 | −8.5% (43 trades) | −19.2% (122 trades) | 10.7 pts |
+| Buy the dip, RSI 14 / exit MA 10 | −8.5% (43 trades) | −19.2% (122 trades) | 10.8 pts |
 
 The trend rule looks profitable on survivors and loses 40% once the tokens that died are back in the data. The dip-buying rule shows the mechanism most plainly: with the dead tokens included it takes almost three times as many trades, and 79 of its 122 trades were in tokens that later died. Many of the dips it bought were the start of the end.
 
