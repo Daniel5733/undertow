@@ -1,12 +1,13 @@
 // Builds public/data/dataset.json from Coingecko onchain data (Solana pools + daily OHLCV).
 //
-//   npm run fetch-data -- --universe megafilter --created-from 2024-01-01 --created-to 2025-06-30 --per-window 40
+//   npm run fetch-data -- --universe megafilter --created-from 2025-01-01 --created-to 2026-03-01 --window-days 1 --per-window 6 --min-peak-adv 10000
 //   npm run fetch-data -- --universe top --pools 60          (biased on purpose: today's biggest pools only)
 //
 // Provider comes from the environment (.env, never committed):
 //   COINGECKO_API_KEY=...   COINGECKO_PLAN=pro|demo     -> Coingecko API (pro needed for megafilter + full history)
 //   no key                                              -> GeckoTerminal public API, for local development only
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { pack, peakAdv7 } from "../src/engine/data.ts";
 
 const DAY = 86_400;
 const args = Object.fromEntries(
@@ -89,15 +90,15 @@ async function universeTop(n, dexes) {
   return pools;
 }
 
-// Every pool created in each weekly window, in creation order, whatever happened to it afterwards.
-async function universeMegafilter(from, to, perWindow) {
+// The last `perWindow` pools created in each window (picked by creation time only), whatever happened to them afterwards.
+async function universeMegafilter(from, to, perWindow, windowDays) {
   if (!key || plan === "demo") throw new Error("megafilter needs a Coingecko Pro/Analyst key (COINGECKO_API_KEY, COINGECKO_PLAN=pro)");
   const now = Date.now() / 1000;
   const pools = new Map();
   const seen = new Set();
-  for (let w = from; w < to; w += 7 * DAY) {
+  for (let w = from; w < to; w += windowDays * DAY) {
     const ageMax = Math.floor((now - w) / 3600);
-    const ageMin = Math.floor((now - Math.min(w + 7 * DAY, to)) / 3600);
+    const ageMin = Math.floor((now - Math.min(w + windowDays * DAY, to)) / 3600);
     let got = 0;
     for (let page = 1; got < perWindow && page <= 10; page++) {
       const json = await get("/pools/megafilter", {
@@ -148,22 +149,31 @@ if (mode === "megafilter") {
   const from = Math.floor(Date.parse(args["created-from"]) / 1000);
   const to = Math.floor(Date.parse(args["created-to"]) / 1000);
   const per = Number(args["per-window"] ?? 40);
-  pools = await universeMegafilter(from, to, per);
-  universe = `Every Solana pool created ${args["created-from"]} to ${args["created-to"]}, first ${per} per week in creation order, kept whether it lived or died (Coingecko megafilter).`;
+  const wd = Number(args["window-days"] ?? 7);
+  pools = await universeMegafilter(from, to, per, wd);
+  const every = wd === 1 ? "day" : `${wd} days`;
+  universe = `Solana pools created ${args["created-from"]} to ${args["created-to"]}: the last ${per} created every ${every} (picked by creation time only), kept whether they lived or died (Coingecko megafilter).`;
 } else {
   pools = await universeTop(Number(args.pools ?? 60), args.dexes);
   universe = `Today's ${pools.length} largest Solana pools. SURVIVOR-BIASED on purpose: use it to see how much a survivor-only universe flatters a strategy.`;
 }
 
+// Pools that never reached --min-peak-adv (judged on their own past volume, not on today's state) are
+// dropped: no strategy could have traded them, and they would only bloat the file.
+const minPeak = Number(args["min-peak-adv"] ?? 0);
+if (minPeak > 0) universe += ` Pools whose 7-day average volume never reached $${minPeak.toLocaleString("en-US")} are left out (judged on their own history).`;
 let n = 0;
+let thin = 0;
 for (const p of pools) {
   try {
     p.bars = await ohlcv(p, since);
   } catch (e) {
     process.stdout.write(`  skip ${p.name}: ${e.message}\n`);
   }
+  if (minPeak > 0 && p.bars.length && peakAdv7(p.bars) < minPeak) { p.bars = []; thin++; }
   process.stdout.write(`\r${++n}/${pools.length} ${p.name.padEnd(30).slice(0, 30)} ${p.bars.length} days   `);
 }
+if (thin) process.stdout.write(`\n${thin} pools never reached the volume floor\n`);
 const kept = pools.filter((p) => p.bars.length >= 10);
 const ts = kept.flatMap((p) => [p.bars[0].t, p.bars[p.bars.length - 1].t]);
 const dataset = {
@@ -177,7 +187,7 @@ const dataset = {
 };
 await mkdir("public/data", { recursive: true });
 const file = `public/data/${args.out ?? "dataset"}.json`;
-await writeFile(file, JSON.stringify(dataset));
+await writeFile(file, JSON.stringify(pack(dataset)));
 // index.json lists the datasets the app can load.
 const indexFile = "public/data/index.json";
 let index = [];
