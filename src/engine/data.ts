@@ -69,6 +69,31 @@ export function unpack(raw: PackedDataset | Dataset): Dataset {
   return { ...rest, pools: rest.pools.map(({ t0, b, ...meta }) => ({ ...meta, bars: unpackBars(b, t0) })) };
 }
 
+/**
+ * One candle per calendar day between a pool's first and last candle. The API fills empty days with flat,
+ * zero-volume candles inside each page it returns, but not across page boundaries, so some pools have
+ * missing days. Those are days nobody traded (the price is the same on both sides), and the engine's
+ * "7-day" and "30-day" volume averages count candles, so leaving the holes would make a quiet pool look
+ * more liquid than it was. Missing days become flat candles at the previous close with zero volume.
+ */
+export function fillGaps(bars: Bar[]): Bar[] {
+  if (bars.length < 2) return bars;
+  let missing = false;
+  for (let i = 1; i < bars.length && !missing; i++) missing = bars[i].t - bars[i - 1].t > DAY;
+  if (!missing) return bars;
+  const out: Bar[] = [bars[0]];
+  for (let i = 1; i < bars.length; i++) {
+    const prev = out[out.length - 1];
+    for (let t = prev.t + DAY; t < bars[i].t; t += DAY) out.push({ t, o: prev.c, h: prev.c, l: prev.c, c: prev.c, v: 0 });
+    out.push(bars[i]);
+  }
+  return out;
+}
+
+export function fillDatasetGaps(ds: Dataset): Dataset {
+  return { ...ds, pools: ds.pools.map((p) => { const bars = fillGaps(p.bars); return bars === p.bars ? p : { ...p, bars }; }) };
+}
+
 /** Highest 7-day average volume a pool ever had, from its own history (no look at today's state). */
 export function peakAdv7(bars: Bar[]): number {
   let best = 0;

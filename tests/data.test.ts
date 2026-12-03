@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pack, peakAdv7, unpack } from "../src/engine/data";
+import { fillGaps, pack, peakAdv7, unpack } from "../src/engine/data";
 import type { Dataset } from "../src/engine/types";
 
 const DAY = 86_400;
@@ -44,6 +44,21 @@ describe("packed dataset format", () => {
   it("still reads format 2 files", () => {
     const v2 = { ...ds, format: 2, pools: [{ ...ds.pools[0], bars: undefined, t0: 100, b: [[0, 1, 1, 1, 1, 5], [3, 2, 2, 2, 2, 0]] }] };
     expect(unpack(v2 as never).pools[0].bars.map((b) => b.t)).toEqual([100, 100 + 3 * DAY]);
+  });
+
+  it("fills missing days with flat zero-volume candles at the previous close", () => {
+    const t = (d: number) => 1_700_006_400 + d * DAY;
+    const bars = [
+      { t: t(0), o: 1, h: 2, l: 1, c: 1.5, v: 10 },
+      { t: t(3), o: 1.5, h: 1.6, l: 1.4, c: 1.6, v: 5 },
+      { t: t(4), o: 1.6, h: 1.6, l: 1.6, c: 1.6, v: 0 },
+    ];
+    const filled = fillGaps(bars);
+    expect(filled.map((b) => b.t)).toEqual([t(0), t(1), t(2), t(3), t(4)]);
+    expect(filled[1]).toEqual({ t: t(1), o: 1.5, h: 1.5, l: 1.5, c: 1.5, v: 0 });
+    expect(filled[3]).toBe(bars[1]);
+    const whole = [bars[1], bars[2]];
+    expect(fillGaps(whole)).toBe(whole); // nothing missing: same array back
   });
 
   it("passes plain datasets through", () => {
