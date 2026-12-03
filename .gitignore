@@ -10,3 +10,7 @@ public/data/
 CLAUDE.md
 docs/demo-video.md
 docs/submission.md
+
+# Local secrets for `wrangler pages dev` (SOLANA_RPC_URL)
+.dev.vars
+.wrangler/
