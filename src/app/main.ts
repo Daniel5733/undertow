@@ -82,7 +82,7 @@ function buildControls() {
       schedule();
     });
     const label = el("label", { for: id, id: `l-${f.key}`, text: f.label });
-    groups.get(f.group)!.append(el("div", { class: "field" }, label, input));
+    groups.get(f.group)!.append(el("div", { class: f.kind === "select" || f.kind === "date" ? "field wide" : "field" }, label, input));
     if (f.hint) groups.get(f.group)!.append(el("p", { class: "hint", text: f.hint }));
   }
 }
