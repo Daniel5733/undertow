@@ -140,6 +140,16 @@ async function ohlcv(pool, since) {
   return [...rows.values()].filter((b) => b.t >= since && b.o > 0 && b.c > 0).sort((a, b) => a.t - b.t);
 }
 
+// --repack <out>: rewrite an existing data file in the current compact format (no API calls).
+if (args.repack) {
+  const file = `public/data/${args.repack}.json`;
+  const before = (await readFile(file)).length;
+  await writeFile(file, JSON.stringify(pack(unpack(JSON.parse(await readFile(file, "utf8"))))));
+  const after = (await readFile(file)).length;
+  process.stdout.write(`${file}: ${(before / 1e6).toFixed(1)} MB -> ${(after / 1e6).toFixed(1)} MB\n`);
+  process.exit(0);
+}
+
 // --enrich <out>: add token names to an existing data file (older files lack them) and drop pools that
 // turn out not to be long tail, e.g. tokenized stocks that only their name gives away.
 if (args.enrich) {

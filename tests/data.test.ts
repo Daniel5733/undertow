@@ -25,6 +25,27 @@ describe("packed dataset format", () => {
     expect(back.pools[0].name).toBe("A / SOL");
   });
 
+  it("stores runs of empty flat days as a count and restores them exactly", () => {
+    const t = (d: number) => 1_700_006_400 + d * DAY;
+    const bars = [
+      { t: t(0), o: 2, h: 3, l: 1, c: 2.5, v: 100 },
+      { t: t(1), o: 2.5, h: 2.5, l: 2.5, c: 2.5, v: 0 }, // empty
+      { t: t(2), o: 2.5, h: 2.5, l: 2.5, c: 2.5, v: 0 }, // empty
+      { t: t(3), o: 2.5, h: 2.6, l: 2.5, c: 2.6, v: 0 }, // no volume but the price moved: kept as a row
+      { t: t(5), o: 2.6, h: 2.6, l: 2.6, c: 2.6, v: 0 }, // gap before it: kept as a row
+      { t: t(6), o: 2.6, h: 2.6, l: 2.6, c: 2.6, v: 0 }, // empty
+    ];
+    const one: Dataset = { ...ds, pools: [{ ...ds.pools[0], bars }] };
+    const packed = pack(one);
+    expect(packed.pools[0].b.filter((c) => typeof c === "number")).toEqual([2, 1]);
+    expect(unpack(JSON.parse(JSON.stringify(packed))).pools[0].bars).toEqual(bars);
+  });
+
+  it("still reads format 2 files", () => {
+    const v2 = { ...ds, format: 2, pools: [{ ...ds.pools[0], bars: undefined, t0: 100, b: [[0, 1, 1, 1, 1, 5], [3, 2, 2, 2, 2, 0]] }] };
+    expect(unpack(v2 as never).pools[0].bars.map((b) => b.t)).toEqual([100, 100 + 3 * DAY]);
+  });
+
   it("passes plain datasets through", () => {
     expect(unpack(ds)).toBe(ds);
   });
