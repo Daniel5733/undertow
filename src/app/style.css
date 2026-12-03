@@ -74,6 +74,14 @@ th.num, td.num { text-align: right; }
 .empty { color: var(--text-2); text-align: center; padding: 24px 0; }
 footer { max-width: 1280px; margin: 0 auto; padding: 0 16px 32px; color: var(--text-2); font-size: 12px; }
 footer a, .card a { color: var(--s1); }
+.wallet-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+.wallet-form input { flex: 1 1 260px; min-width: 0; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+.wallet-form .or { color: var(--text-2); font-size: 13px; }
+button { font: inherit; font-weight: 600; color: #fff; background: var(--s1); border: 0; border-radius: 8px; padding: 7px 14px; cursor: pointer; }
+button:hover { filter: brightness(1.08); }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
+.toggle { display: inline-flex; gap: 8px; align-items: center; font-size: 13px; margin-top: 10px; }
+.mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
 .busy .results { opacity: 0.55; transition: opacity .15s; }
 @media (max-width: 900px) {
   main { grid-template-columns: 1fr; }

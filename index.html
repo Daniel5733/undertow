@@ -25,6 +25,17 @@
 
     <section class="results" id="results">
       <div class="card hero" id="gap"></div>
+      <div class="card" id="wallet-card">
+        <h2>Your wallet</h2>
+        <p class="sub">Read-only: Undertow lists the tokens a Solana address holds and checks them against the data. No signature, no transaction.</p>
+        <form class="wallet-form" id="wallet-form">
+          <button type="button" id="wallet-connect">Connect Phantom</button>
+          <span class="or">or</span>
+          <input id="wallet-address" placeholder="Paste a Solana address" autocomplete="off" spellcheck="false" aria-label="Solana address">
+          <button type="submit">Check</button>
+        </form>
+        <div id="wallet-result"></div>
+      </div>
       <div class="card">
         <h2>Equity: full universe vs survivors only</h2>
         <p class="sub">Same rules, same costs. The only difference is whether the tokens that died are in the data.</p>
