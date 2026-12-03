@@ -51,8 +51,10 @@ npm run build   # static site in dist/ (copy public/data along with it)
 ## Project layout
 
 - `src/engine/` — the backtester, framework-free TypeScript: `backtest.ts` (portfolio engine), `strategies.ts`, `indicators.ts`, `metrics.ts` (metrics, survivor-only comparison, buy-and-hold fate).
-- `src/app/` — the web app (no framework), with a small SVG chart.
-- `scripts/fetch-data.mjs` — builds `public/data/*.json` from the API.
+- `src/engine/universe.ts` — what counts as long tail (stablecoins, wrapped majors, tokenized stocks, pegged or too-calm tokens are left out, judged on identity and early prices only); `data.ts` — compact file format.
+- `src/app/` — the web app (no framework): `main.ts` (page), `worker.ts` + `compute.ts` (data and backtests in a Web Worker, so the page never freezes), `chart.ts` (SVG charts), `wallet.ts` (read-only Solana wallet check).
+- `scripts/fetch-data.mjs` — builds `public/data/*.json` from the API (`--repack` and `--enrich` maintain existing files).
+- `docs/demo-video.md` — script for the demo video.
 - `tests/` — Vitest.
 
 ## Limits
@@ -62,4 +64,4 @@ npm run build   # static site in dist/ (copy public/data along with it)
 - The pool fee defaults to a single value (0.25%) unless a pool carries its own.
 - Past results, even honest ones, are not a forecast. This is a research tool, not financial advice.
 
-Market data: [CoinGecko API](https://www.coingecko.com/en/api).
+On-chain data powered by [CoinGecko API](https://www.coingecko.com/en/api). Undertow is an independent project, not affiliated with or endorsed by CoinGecko.
