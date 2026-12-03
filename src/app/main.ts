@@ -443,9 +443,38 @@ function setupTheme() {
   for (const b of buttons) b.addEventListener("click", () => apply(b.dataset.themeChoice!));
 }
 
+/**
+ * Keeps the settings panel in view while the results scroll. The panel is taller than most screens, so a
+ * plain `sticky; top` would hide its bottom. Instead its sticky offset follows the scroll, as in social
+ * feeds' sidebars: scrolling down it rides along until its bottom shows, scrolling up until its top shows.
+ * Any setting is a short scroll away from anywhere on the page, and the panel never needs its own scrollbar.
+ */
+function pinControls() {
+  const panel = $("controls");
+  const GAP = 16;
+  let top = GAP;
+  let lastY = window.scrollY;
+  let queued = false;
+  const update = () => {
+    queued = false;
+    const y = window.scrollY;
+    if (getComputedStyle(panel).position !== "sticky") { lastY = y; return; } // single-column layout
+    const minTop = Math.min(GAP, window.innerHeight - panel.offsetHeight - GAP); // bottom edge in view
+    top = Math.min(GAP, Math.max(minTop, top - (y - lastY)));
+    lastY = y;
+    panel.style.top = `${Math.round(top)}px`;
+  };
+  const queue = () => { if (!queued) { queued = true; requestAnimationFrame(update); } };
+  window.addEventListener("scroll", queue, { passive: true });
+  window.addEventListener("resize", queue);
+  new ResizeObserver(queue).observe(panel);
+  update();
+}
+
 async function main() {
   setupTheme();
   buildControls();
+  pinControls();
   applyStrategyDefaults();
   $("wallet-form").addEventListener("submit", (e) => { e.preventDefault(); checkWallet($<HTMLInputElement>("wallet-address").value); });
   $("wallet-connect").addEventListener("click", async () => {

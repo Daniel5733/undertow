@@ -64,7 +64,7 @@ main { max-width: 1920px; margin: 0 auto; padding: 8px clamp(16px, 2.5vw, 40px) 
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
 
 /* Controls */
-.controls { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 18px 16px; display: grid; gap: 18px; }
+.controls { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 18px 16px; display: grid; gap: 18px; position: sticky; top: 16px; }
 .controls fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
 .controls legend { font-family: var(--font-display); font-weight: 600; font-size: 15px; letter-spacing: -0.01em; color: var(--text); padding: 0; margin-bottom: 4px; float: left; width: 100%; }
 .controls legend + * { clear: both; }
@@ -162,6 +162,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .controls-toggle { display: none; }
 @media (max-width: 1100px) {
   main { grid-template-columns: 1fr; }
+  .controls { position: static; }
   .controls-toggle { display: flex; justify-content: space-between; align-items: center; width: 100%; background: transparent; color: var(--text); font-family: var(--font-display); font-size: 16px; padding: 0; }
   .controls-toggle::after { content: "+"; font-size: 20px; line-height: 1; color: var(--text-2); }
   .controls-toggle[aria-expanded="true"]::after { content: "−"; }
