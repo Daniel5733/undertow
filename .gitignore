@@ -6,6 +6,7 @@ dist/
 public/data/
 *.log
 
-# Kept local, not published: internal dev notes and the demo video script
+# Kept local, not published: internal dev notes, demo video script, submission texts
 CLAUDE.md
 docs/demo-video.md
+docs/submission.md
