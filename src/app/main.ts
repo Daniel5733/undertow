@@ -140,10 +140,44 @@ function applyStrategyDefaults() {
   $("l-exit").textContent = s.exitLabel;
 }
 
+// Settings live in the URL hash (only what differs from the defaults), so a link reopens the same backtest:
+// #strategy=trend&risk=2&data=solana-2025.json. `theme=dark|light` is read but never written.
+const defaultValue = (key: string) => {
+  if (key === "entry" || key === "exit" || key === "atrStop") return STRATEGIES[state.strategy as StrategyId].defaults[key];
+  return FIELDS.find((f) => f.key === key)!.value;
+};
+
+function readHash(): { dataset: string | null; theme: string | null } {
+  const q = new URLSearchParams(location.hash.slice(1));
+  const s = q.get("strategy");
+  if (s && s in STRATEGIES) { state.strategy = s; ($("f-strategy") as HTMLSelectElement).value = s; applyStrategyDefaults(); }
+  for (const f of FIELDS) {
+    const v = q.get(f.key);
+    if (v == null || f.key === "strategy") continue;
+    if (f.kind === "date" ? !/^\d{4}-\d{2}-\d{2}$/.test(v) : !Number.isFinite(Number(v))) continue;
+    state[f.key] = v;
+    ($(`f-${f.key}`) as HTMLInputElement).value = v;
+  }
+  return { dataset: q.get("data"), theme: q.get("theme") };
+}
+
+function writeHash() {
+  const q = new URLSearchParams();
+  for (const f of FIELDS) {
+    const v = state[f.key];
+    if (String(v) !== String(defaultValue(f.key)) && v !== "") q.set(f.key, String(v));
+  }
+  const ds = ($("dataset") as HTMLSelectElement).value;
+  if (ds && index.length && ds !== index[0].file) q.set("data", ds);
+  const hash = q.toString();
+  history.replaceState(null, "", hash ? `#${hash}` : location.pathname + location.search);
+}
+
 let timer: number | undefined;
 function schedule() {
   clearTimeout(timer);
   document.body.classList.add("busy");
+  writeHash();
   timer = window.setTimeout(render, 60);
 }
 
@@ -431,15 +465,18 @@ async function loadDataset(file: string) {
   render();
 }
 
-function setupTheme() {
+function setupTheme(fromLink: string | null) {
   const buttons = [...document.querySelectorAll<HTMLButtonElement>("[data-theme-choice]")];
-  const apply = (choice: string) => {
+  const apply = (choice: string, remember = true) => {
     if (choice === "auto") delete document.documentElement.dataset.theme;
     else document.documentElement.dataset.theme = choice;
     for (const b of buttons) b.setAttribute("aria-pressed", String(b.dataset.themeChoice === choice));
+    if (!remember) return;
     try { if (choice === "auto") localStorage.removeItem("undertow-theme"); else localStorage.setItem("undertow-theme", choice); } catch { /* storage blocked: theme just won't persist */ }
   };
-  apply(document.documentElement.dataset.theme ?? "auto");
+  // A theme in the link applies to this visit only; it doesn't overwrite the visitor's own choice.
+  if (fromLink === "light" || fromLink === "dark") apply(fromLink, false);
+  else apply(document.documentElement.dataset.theme ?? "auto");
   for (const b of buttons) b.addEventListener("click", () => apply(b.dataset.themeChoice!));
 }
 
@@ -472,10 +509,11 @@ function pinControls() {
 }
 
 async function main() {
-  setupTheme();
   buildControls();
-  pinControls();
   applyStrategyDefaults();
+  const linked = readHash();
+  setupTheme(linked.theme);
+  pinControls();
   $("wallet-form").addEventListener("submit", (e) => { e.preventDefault(); checkWallet($<HTMLInputElement>("wallet-address").value); });
   $("wallet-connect").addEventListener("click", async () => {
     try {
@@ -494,8 +532,10 @@ async function main() {
   }
   const sel = $<HTMLSelectElement>("dataset");
   for (const e of index) sel.append(el("option", { value: e.file, text: `${e.title} · ${e.pools} pools` }));
-  sel.addEventListener("change", () => loadDataset(sel.value));
-  await loadDataset(index[0].file);
+  sel.addEventListener("change", () => { writeHash(); loadDataset(sel.value); });
+  const start = index.find((e) => e.file === linked.dataset) ?? index[0];
+  sel.value = start.file;
+  await loadDataset(start.file);
 }
 
 main();
