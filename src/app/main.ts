@@ -66,6 +66,13 @@ function config(): RunConfig {
 
 function buildControls() {
   const root = $("controls");
+  // On narrow screens the settings start collapsed so the result is the first thing on screen.
+  const toggle = el("button", { type: "button", class: "controls-toggle", "aria-expanded": "false", "aria-controls": "controls", text: "Backtest settings" });
+  toggle.addEventListener("click", () => {
+    const open = root.classList.toggle("open");
+    toggle.setAttribute("aria-expanded", String(open));
+  });
+  root.append(toggle);
   const groups = new Map<string, HTMLElement>();
   for (const f of FIELDS) {
     if (!groups.has(f.group)) {
@@ -205,22 +212,27 @@ function render() {
 function renderGap(c: Comparison, cfg: RunConfig) {
   const a = c.all.metrics, s = c.survivors.metrics;
   const gap = s.totalReturn - a.totalReturn;
-  const tile = (label: string, swatch: string | null, value: string, cls: string, note: string) =>
-    el("div", { class: "tile" },
-      el("div", { class: "label" }, swatch ? el("i", { class: "swatch", style: `background:${swatch}` }) : null, label),
-      el("div", { class: `value ${cls}`, text: value }),
-      el("div", { class: "note", text: note }));
   const sign = (v: number) => (v > 0 ? "pos" : v < 0 ? "neg" : "");
+  const level = (cls: string, swatch: string, what: string, m: Metrics) =>
+    el("div", { class: `level ${cls}` },
+      el("div", { class: "what" }, el("i", { class: "swatch", style: `background:${swatch}` }), what),
+      el("div", { class: `value ${sign(m.totalReturn)}`, text: pct(m.totalReturn) }),
+      el("div", { class: "note", text: `${m.trades} trades, max drawdown ${pct(m.maxDrawdown)}` }));
+  const wave = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  wave.setAttribute("viewBox", "0 0 400 22");
+  wave.setAttribute("preserveAspectRatio", "none");
+  wave.setAttribute("aria-hidden", "true");
+  wave.innerHTML = `<path d="M0 11 ${Array.from({ length: 20 }, (_, i) => `Q${i * 20 + 10} ${i % 2 ? 17 : 5} ${i * 20 + 20} 11`).join(" ")}"/>`;
   const verdict = c.deadPools === 0
-    ? "No pool in this data set died, so it can't show survivorship bias. Load a data set that includes dead pools."
-    : `A backtest on survivors only says ${pct(s.totalReturn)}. With the ${c.deadPools} of ${c.pools} pools that died back in the data, the same rules made ${pct(a.totalReturn)}.`;
+    ? "No pool in this data set died, so there is nothing under the surface yet. Pick a data set that includes dead pools."
+    : `Leave out the ${c.deadPools} of ${c.pools} pools that died and the backtest says ${pct(s.totalReturn)}. Put them back and the same rules made ${pct(a.totalReturn)}. ${a.tradesInTokensThatDied} trades were in tokens that later died; ${a.stuck} were still held when their pool died.`;
   $("gap").replaceChildren(
-    el("h2", { text: "Survivorship gap" }),
-    el("p", { class: "verdict", text: verdict }),
-    el("div", { class: "pair" },
-      tile("Survivors only", "var(--s2)", pct(s.totalReturn), sign(s.totalReturn), `${s.trades} trades · max drawdown ${pct(s.maxDrawdown)}`),
-      tile("Full universe", "var(--s1)", pct(a.totalReturn), sign(a.totalReturn), `${a.trades} trades · max drawdown ${pct(a.maxDrawdown)}`),
-      tile("Gap", null, `${gap >= 0 ? "" : "−"}${Math.abs(gap * 100).toFixed(1)} pts`, "", `${a.tradesInTokensThatDied} trades were in tokens that later died · ${a.stuck} stuck`)),
+    el("div", { class: "hero-head" }, el("h2", { text: "Survivorship gap" })),
+    level("above", "var(--s2)", "What a survivors-only backtest shows", s),
+    el("div", { class: "waterline" }, wave,
+      el("span", { class: "gap-badge", text: `Gap ${gap >= 0 ? "" : "−"}${Math.abs(gap * 100).toFixed(1)} pts` })),
+    level("below", "var(--s1)", "What the same rules made with the dead tokens back in", a),
+    el("p", { class: "verdict" }, el("span", { text: verdict })),
   );
   void cfg;
 }
@@ -318,7 +330,20 @@ async function loadDataset(file: string) {
   render();
 }
 
+function setupTheme() {
+  const buttons = [...document.querySelectorAll<HTMLButtonElement>("[data-theme-choice]")];
+  const apply = (choice: string) => {
+    if (choice === "auto") delete document.documentElement.dataset.theme;
+    else document.documentElement.dataset.theme = choice;
+    for (const b of buttons) b.setAttribute("aria-pressed", String(b.dataset.themeChoice === choice));
+    try { if (choice === "auto") localStorage.removeItem("undertow-theme"); else localStorage.setItem("undertow-theme", choice); } catch { /* storage blocked: theme just won't persist */ }
+  };
+  apply(document.documentElement.dataset.theme ?? "auto");
+  for (const b of buttons) b.addEventListener("click", () => apply(b.dataset.themeChoice!));
+}
+
 async function main() {
+  setupTheme();
   buildControls();
   applyStrategyDefaults();
   $("wallet-form").addEventListener("submit", (e) => { e.preventDefault(); checkWallet($<HTMLInputElement>("wallet-address").value); });

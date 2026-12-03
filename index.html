@@ -6,6 +6,13 @@
   <title>Undertow · Solana backtester that keeps the dead tokens</title>
   <meta name="description" content="Backtest trading rules on Solana DEX pools, including the tokens that died. See how much a survivor-only backtest flatters a strategy.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M2 12c5-6 9 6 14 0s9 6 14 0M2 21c5-6 9 6 14 0s9 6 14 0' fill='none' stroke='%232a78d6' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+  <script>
+    // Apply the saved theme before first paint so dark mode doesn't flash white.
+    try { const t = localStorage.getItem("undertow-theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700&family=Hanken+Grotesk:wght@400;600&display=swap">
   <link rel="stylesheet" href="/src/app/style.css">
 </head>
 <body>
@@ -17,7 +24,14 @@
         <p>Backtest Solana DEX strategies on every pool, including the ones that died.</p>
       </div>
     </div>
-    <label class="dataset">Data set <select id="dataset"></select></label>
+    <div class="top-tools">
+      <label class="dataset">Data set <select id="dataset"></select></label>
+      <div class="theme" role="group" aria-label="Colour theme">
+        <button type="button" data-theme-choice="auto" aria-pressed="true">Auto</button>
+        <button type="button" data-theme-choice="light" aria-pressed="false">Light</button>
+        <button type="button" data-theme-choice="dark" aria-pressed="false">Dark</button>
+      </div>
+    </div>
   </header>
 
   <main>
@@ -25,17 +39,6 @@
 
     <section class="results" id="results">
       <div class="card hero" id="gap"></div>
-      <div class="card" id="wallet-card">
-        <h2>Your wallet</h2>
-        <p class="sub">Read-only: Undertow lists the tokens a Solana address holds and checks them against the data. No signature, no transaction.</p>
-        <form class="wallet-form" id="wallet-form">
-          <button type="button" id="wallet-connect">Connect Phantom</button>
-          <span class="or">or</span>
-          <input id="wallet-address" placeholder="Paste a Solana address" autocomplete="off" spellcheck="false" aria-label="Solana address">
-          <button type="submit">Check</button>
-        </form>
-        <div id="wallet-result"></div>
-      </div>
       <div class="card">
         <h2>Equity: full universe vs survivors only</h2>
         <p class="sub">Same rules, same costs. The only difference is whether the tokens that died are in the data.</p>
@@ -49,6 +52,17 @@
       <div class="grid2">
         <div class="card"><h2>Strategy stats</h2><div id="stats"></div></div>
         <div class="card"><h2>If you had bought every token</h2><p class="sub" id="fate-sub"></p><div id="fate"></div></div>
+      </div>
+      <div class="card" id="wallet-card">
+        <h2>Check your own wallet</h2>
+        <p class="sub">Undertow reads which tokens a Solana address holds and shows which of them are still alive in the data. Read-only: no signature, no transaction.</p>
+        <form class="wallet-form" id="wallet-form">
+          <button type="button" id="wallet-connect">Connect Phantom</button>
+          <span class="or">or</span>
+          <input id="wallet-address" placeholder="Paste a Solana address" autocomplete="off" spellcheck="false" aria-label="Solana address">
+          <button type="submit" class="secondary">Check address</button>
+        </form>
+        <div id="wallet-result"></div>
       </div>
       <div class="card">
         <h2>Trades</h2>
