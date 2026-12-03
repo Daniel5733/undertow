@@ -10,12 +10,15 @@
     "preview": "vite preview",
     "test": "vitest run",
     "check": "tsc --noEmit",
-    "fetch-data": "node --env-file-if-exists=.env scripts/fetch-data.mjs"
+    "fetch-data": "node --env-file-if-exists=.env scripts/fetch-data.mjs",
+    "preview:pages": "npm run build && wrangler pages dev dist",
+    "deploy": "npm run build && wrangler pages deploy dist --project-name undertow"
   },
   "devDependencies": {
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "wrangler": "^4.170.0"
   },
   "license": "MIT"
 }

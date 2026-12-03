@@ -81,14 +81,27 @@ npm run fetch-data -- --universe top --dexes raydium,orca,meteora --pools 60 --o
 ```bash
 npm test        # engine, data format, universe filter, worker engine, pager and RPC relay tests
 npm run check   # type check
-npm run build   # static site in dist/; copy public/data along, and serve /api/rpc for the wallet check
+npm run build   # static site in dist/, data included; see Deploy for the wallet relay
 ```
+
+## Deploy (Cloudflare Pages)
+
+The site is static (`dist/`, with the data files copied from `public/data/`) plus one Pages Function, `functions/api/rpc.ts`, the read-only wallet relay.
+
+```bash
+npx wrangler login
+npx wrangler pages secret put SOLANA_RPC_URL --project-name undertow   # an RPC URL that accepts server requests
+npm run preview:pages   # the built site with the function, locally (put SOLANA_RPC_URL in .dev.vars)
+npm run deploy          # build and upload to <project>.pages.dev
+```
+
+`SOLANA_RPC_URL` is needed because the public Solana endpoint refuses every request that comes from a Cloudflare Worker. Any provider works (a free tier is enough: one call per wallet check); the URL may contain a key, which stays on the server. The largest data file (about 23 MiB) is under the 25 MiB per-file limit of Pages and is served compressed (about 6.5 MB).
 
 ## Project layout
 
 - `src/engine/` — the backtester, framework-free TypeScript: `backtest.ts` (portfolio engine, per-pool indicator cache), `strategies.ts`, `indicators.ts`, `metrics.ts` (metrics, survivor-only comparison, buy-and-hold fate), `sweep.ts` (robustness grid), `universe.ts` (what counts as long tail), `data.ts` (compact file format).
 - `src/app/` — the web app, no framework: `main.ts` (page), `worker.ts` + `compute.ts` (data and backtests in a Web Worker), `chart.ts` (SVG charts), `pager.ts` (table pagination), `wallet.ts` (read-only wallet check).
-- `server/rpc-proxy.ts` — the read-only Solana RPC relay; `vite.config.ts` mounts it for `dev` and `preview`.
+- `server/rpc-proxy.ts` — the read-only Solana RPC relay; `vite.config.ts` mounts it for `dev` and `preview`, and `functions/api/rpc.ts` serves it on Cloudflare Pages.
 - `scripts/fetch-data.mjs` — builds `public/data/*.json` from the API (`--repack` and `--enrich` maintain existing files); `scripts/screenshots.mjs` — takes the screenshots in `docs/screenshots/` from a running dev server.
 - `tests/` — Vitest.
 
