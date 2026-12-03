@@ -4,6 +4,8 @@
 
 Most token backtests start from the tokens you can see today. On Solana that is a small, lucky minority: most pools that ever traded have since gone to zero volume. A strategy tested only on survivors looks far better than it would have been in real time. Undertow keeps the dead pools in the data, runs the same strategy with and without them, and puts every cost and assumption next to the result.
 
+**Live app: [undertow-1im.pages.dev](https://undertow-1im.pages.dev)** (runs entirely in your browser; the first load downloads about 6.5 MB of pool history).
+
 Built for the [Long Tail hackathon](https://superteam.fun/earn/hackathon/long-tail) (Coingecko API × Superteam), Trading & Financial Markets track. Everything in this repository was built from 1 Dec 2026.
 
 ![Survivorship gap: a survivors-only backtest says -39.5%; with the dead tokens back in, the same rules made -81.3%](docs/screenshots/1-survivorship-gap.png)
