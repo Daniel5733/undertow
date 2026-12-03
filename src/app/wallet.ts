@@ -1,5 +1,7 @@
-// Read-only wallet check: lists the SPL tokens a Solana address holds (public RPC, no signature, no funds touched).
-const RPC = (import.meta.env.VITE_SOLANA_RPC as string | undefined) ?? "https://api.mainnet-beta.solana.com";
+// Read-only wallet check: lists the SPL tokens a Solana address holds (no signature, no funds touched).
+// Public RPC endpoints refuse requests from web pages, so by default the page goes through the app's own
+// read-only relay (/api/rpc, server/rpc-proxy.ts). VITE_SOLANA_RPC can point at your own RPC instead.
+const RPC = (import.meta.env.VITE_SOLANA_RPC as string | undefined) || "/api/rpc";
 const TOKEN_PROGRAMS = ["TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"];
 
 export interface Holding { mint: string; amount: number }
@@ -30,8 +32,10 @@ export async function holdings(owner: string): Promise<Holding[]> {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getTokenAccountsByOwner", params: [owner, { programId }, { encoding: "jsonParsed" }] }),
     });
-    const json = await res.json();
+    let json: { error?: { message?: string }; result?: { value: unknown[] } };
+    try { json = await res.json(); } catch { throw new Error(`the Solana RPC relay didn't answer (HTTP ${res.status}).`); }
     if (json.error) throw new Error(json.error.message ?? "RPC error");
+    if (!json.result) throw new Error("empty answer from the Solana RPC.");
     for (const acc of json.result.value as { account: { data: { parsed: { info: { mint: string; tokenAmount: { uiAmount: number | null } } } } } }[]) {
       const info = acc.account.data.parsed.info;
       const amt = info.tokenAmount.uiAmount ?? 0;
