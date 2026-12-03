@@ -304,21 +304,25 @@ function renderFate(c: Comparison) {
 function renderTrades(c: Comparison) {
   const trades = [...c.all.result.trades].sort((a, b) => b.entryT - a.entryT);
   if (!trades.length) { $("trades").replaceChildren(el("p", { class: "empty", text: "No trades with these settings." })); return; }
-  const head = ["Token", "Entry", "Exit", "Entry price", "Exit price", "Cost", "P&L", "R", "Exit reason", "Fees + impact", ""];
-  $("trades").replaceChildren(el("table", {},
-    el("thead", {}, el("tr", {}, ...head.map((h, i) => el("th", { class: i >= 3 && i <= 7 || i === 9 ? "num" : "", text: h })))),
+  // [header, numeric?, hidden on narrower screens: "opt" below 1240px, "opt2" also below 720px]
+  const head: [string, boolean, false | "opt" | "opt2"][] = [
+    ["Token", false, false], ["Entry", false, false], ["Exit", false, false], ["Entry price", true, "opt"], ["Exit price", true, "opt"],
+    ["Size", true, "opt2"], ["P&L", true, false], ["R", true, false], ["Exit reason", false, false], ["Fees + impact", true, "opt2"],
+  ];
+  const cls = (i: number, extra = "") => [head[i][1] ? "num" : "", head[i][2] || "", extra].filter(Boolean).join(" ");
+  $("trades").replaceChildren(el("table", { class: "trades" },
+    el("thead", {}, el("tr", {}, ...head.map(([h], i) => el("th", { class: cls(i), text: h })))),
     el("tbody", {}, ...trades.map((t) => el("tr", {},
-      el("td", { text: t.symbol }),
+      el("td", { class: "token" }, t.symbol, t.diedLater ? el("span", { class: "tag dead", text: "died" }) : null),
       el("td", { text: date(t.entryT) }),
       el("td", { text: date(t.exitT) }),
-      el("td", { class: "num", text: t.entryPrice.toPrecision(4) }),
-      el("td", { class: "num", text: t.exitPrice == null ? "—" : t.exitPrice.toPrecision(4) }),
-      el("td", { class: "num", text: usd(t.cost) }),
-      el("td", { class: `num ${t.pnl > 0 ? "pos" : t.pnl < 0 ? "neg" : ""}`, text: (t.pnl >= 0 ? "+" : "−") + usd(Math.abs(t.pnl)).slice(0) }),
-      el("td", { class: "num", text: num(t.r) }),
+      el("td", { class: cls(3), text: t.entryPrice.toPrecision(4) }),
+      el("td", { class: cls(4), text: t.exitPrice == null ? "—" : t.exitPrice.toPrecision(4) }),
+      el("td", { class: cls(5), text: usd(t.cost) }),
+      el("td", { class: cls(6, t.pnl > 0 ? "pos" : t.pnl < 0 ? "neg" : ""), text: (t.pnl >= 0 ? "+" : "−") + usd(Math.abs(t.pnl)) }),
+      el("td", { class: cls(7), text: num(t.r) }),
       el("td", { text: t.reason }),
-      el("td", { class: "num", text: usd(t.impactPaid) }),
-      el("td", {}, t.diedLater ? el("span", { class: "tag dead", text: "died" }) : null),
+      el("td", { class: cls(9), text: usd(t.impactPaid) }),
     )))));
 }
 
@@ -344,6 +348,7 @@ function renderAssumptions(cfg: RunConfig) {
 async function loadDataset(file: string) {
   document.body.classList.add("busy");
   meta = null;
+  $("gap").replaceChildren(el("p", { class: "verdict", text: "Loading the data set… The first load downloads every pool's daily candles, so it can take a few seconds." }));
   const r = await ask({ type: "load", url: new URL(`data/${file}`, location.href).href });
   if (r.type !== "loaded") {
     document.body.classList.remove("busy");
