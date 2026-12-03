@@ -13,6 +13,8 @@ export interface Pool {
   name: string;
   dex: string;
   baseSymbol: string;
+  /** Token name ("Circle xStock"); used to spot tokenized stocks. Missing in older files. */
+  baseName?: string;
   baseAddress: string;
   createdAt: number; // Unix seconds
   /** Pool fee per side as a fraction (0.0025 = 0.25%). Falls back to the run's default when missing. */

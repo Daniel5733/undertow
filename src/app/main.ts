@@ -5,6 +5,7 @@ import { compare, drawdown, type Comparison, type Metrics } from "../engine/metr
 import { STRATEGIES } from "../engine/strategies";
 import type { Dataset, Result, RunConfig, StrategyId } from "../engine/types";
 import { unpack } from "../engine/data";
+import { longTailOnly, type Excluded } from "../engine/universe";
 
 interface IndexEntry { file: string; title: string; universe: string; source: string; pools: number }
 
@@ -42,6 +43,13 @@ const FIELDS: Field[] = [
 
 const state: Record<string, number | string> = Object.fromEntries(FIELDS.map((f) => [f.key, f.value]));
 let dataset: Dataset | null = null;
+let excluded: Excluded[] = [];
+
+function summarizeExcluded(): string {
+  const by = new Map<string, string[]>();
+  for (const e of excluded) by.set(e.reason, [...(by.get(e.reason) ?? []), e.symbol]);
+  return [...by].map(([reason, syms]) => `${reason} (${syms.slice(0, 6).join(", ")}${syms.length > 6 ? ` +${syms.length - 6}` : ""})`).join("; ");
+}
 let index: IndexEntry[] = [];
 
 function config(): RunConfig {
@@ -287,6 +295,9 @@ function renderAssumptions(cfg: RunConfig) {
   const kv: [string, string][] = [
     ["Data", `${ds.source}, generated ${ds.generatedAt.slice(0, 10)}`],
     ["Universe", ds.universe],
+    ["Not long tail", excluded.length
+      ? `${excluded.length} pools left out: ${summarizeExcluded()}. Judged on identity and early price action only, never on how the token ended.`
+      : "None left out."],
     ["Period", `${date(cfg.from ?? ds.start)} to ${date(cfg.to ?? ds.end)} (daily candles, UTC)`],
     ["Execution", "Signal at the daily close, order at the next day's open. Nothing uses data from the future."],
     ["Costs", `Pool fee ${(cfg.costs.fee * 100).toFixed(2)}% per side + price impact ${cfg.costs.impact} × √(order ÷ 7-day average volume), on every fill.`],
@@ -300,7 +311,7 @@ function renderAssumptions(cfg: RunConfig) {
 
 async function loadDataset(file: string) {
   document.body.classList.add("busy");
-  dataset = unpack(await (await fetch(`data/${file}`)).json());
+  ({ dataset, excluded } = longTailOnly(unpack(await (await fetch(`data/${file}`)).json())));
   const e = index.find((x) => x.file === file);
   $("attribution").replaceChildren("Market data: ", el("a", { href: "https://www.coingecko.com/en/api", target: "_blank", rel: "noopener", text: "CoinGecko API" }),
     ` (onchain Solana pool data${e && /GeckoTerminal/.test(e.source) ? ", via GeckoTerminal" : ""}).`);
