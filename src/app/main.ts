@@ -174,11 +174,22 @@ async function checkWallet(address: string) {
   }
 }
 
+let walletRows: WalletRow[] = [];
+const walletPaging = { page: 1, perPage: 25 };
+
 function renderWallet(rows: WalletRow[]) {
+  walletRows = rows;
+  walletPaging.page = 1;
+  drawWallet();
+}
+
+function drawWallet() {
+  const rows = walletRows;
   const out = $("wallet-result");
   const matched = rows.filter((r) => r.symbol).length;
   const dead = rows.filter((r) => r.status === "dead").length;
   const summary = el("p", { class: "sub", text: `${rows.length} tokens in the wallet, ${matched} of them in this data set, ${dead} of those dead.` });
+  if (!rows.length) { out.replaceChildren(el("p", { class: "sub", text: "This wallet holds no SPL tokens." })); return; }
   const toggle = el("label", { class: "toggle" });
   const box = el("input", { type: "checkbox" }) as HTMLInputElement;
   box.checked = onlyWallet;
@@ -187,12 +198,12 @@ function renderWallet(rows: WalletRow[]) {
   toggle.append(box, `Backtest only the ${matched} tokens from this wallet`);
   const table = el("table", {},
     el("thead", {}, el("tr", {}, ...["Token", "Balance", "Status", "Value at last close"].map((h, i) => el("th", { class: i === 1 || i === 3 ? "num" : "", text: h })))),
-    el("tbody", {}, ...rows.slice(0, 50).map((r) => el("tr", {},
+    el("tbody", {}, ...pageSlice(rows, walletPaging).map((r) => el("tr", {},
       el("td", {}, r.symbol ?? el("span", { class: "mono", text: `${r.mint.slice(0, 4)}…${r.mint.slice(-4)}` })),
       el("td", { class: "num", text: r.amount.toLocaleString("en-US", { maximumSignificantDigits: 6 }) }),
       el("td", {}, r.status === "dead" ? el("span", { class: "tag dead", text: "dead" }) : r.status),
       el("td", { class: "num", text: Number.isFinite(r.value) ? usd(r.value) : "—" })))));
-  out.replaceChildren(summary, el("div", { class: "table-wrap" }, table), toggle);
+  out.replaceChildren(summary, el("div", { class: "table-wrap" }, table), pager(walletPaging, rows.length, "tokens", drawWallet, $("wallet-card")), toggle);
 }
 
 /** Ask the worker for a backtest with the current settings; the newest answer is drawn by show(). */
@@ -302,23 +313,63 @@ function renderFate(c: Comparison) {
   })));
 }
 
-// Trades table state: paginated like CoinGecko's tables. The page survives reruns when it still exists.
+// Tables are paginated like CoinGecko's: count on the left, pages in the middle, page size on the right.
+// A table's page survives reruns while it still exists.
+interface Paging { page: number; perPage: number }
+
+function pager(p: Paging, total: number, noun: string, redraw: () => void, card: HTMLElement): HTMLElement {
+  const pages = Math.max(1, Math.ceil(total / p.perPage));
+  const first = (p.page - 1) * p.perPage;
+  const shown = Math.min(p.perPage, total - first);
+  const go = (page: number) => {
+    p.page = clampPage(page, pages);
+    redraw();
+    card.scrollIntoView({ block: "start", behavior: "smooth" });
+  };
+  const btn = (label: string, page: number, opts: { current?: boolean; disabled?: boolean; aria?: string } = {}) => {
+    const b = el("button", { type: "button", class: `page${opts.current ? " current" : ""}`, text: label }) as HTMLButtonElement;
+    if (opts.aria) b.setAttribute("aria-label", opts.aria);
+    if (opts.current) b.setAttribute("aria-current", "page");
+    b.disabled = !!opts.disabled;
+    if (!opts.disabled && !opts.current) b.addEventListener("click", () => go(page));
+    return b;
+  };
+  const nav = el("nav", { class: "pages", "aria-label": `${noun[0].toUpperCase()}${noun.slice(1)} pages` },
+    btn("‹", p.page - 1, { disabled: p.page === 1, aria: "Previous page" }),
+    ...pageItems(p.page, pages).map((n) => (n === "gap" ? el("span", { class: "page-gap", text: "…" }) : btn(String(n), n, { current: n === p.page, aria: `Page ${n}` }))),
+    btn("›", p.page + 1, { disabled: p.page === pages, aria: "Next page" }));
+  const size = el("select", { "aria-label": "Rows per page" }) as HTMLSelectElement;
+  for (const n of [25, 50, 100]) size.append(el("option", { value: String(n), text: String(n) }));
+  size.value = String(p.perPage);
+  size.addEventListener("change", () => {
+    const firstShown = (p.page - 1) * p.perPage; // keep the same row in view
+    p.perPage = Number(size.value);
+    p.page = Math.floor(firstShown / p.perPage) + 1;
+    redraw();
+  });
+  return el("div", { class: "pager" },
+    el("p", { class: "pager-info", text: `Showing ${first + 1} to ${first + shown} of ${total} ${noun}` }),
+    pages > 1 ? nav : el("span"),
+    total > 25 ? el("label", { class: "pager-size" }, "Rows ", size) : el("span"));
+}
+
+const pageSlice = <T>(rows: T[], p: Paging): T[] => {
+  p.page = clampPage(p.page, Math.ceil(rows.length / p.perPage));
+  return rows.slice((p.page - 1) * p.perPage, p.page * p.perPage);
+};
+
 let allTrades: Trade[] = [];
-let tradesPage = 1;
-let tradesPerPage = 50;
+const tradesPaging: Paging = { page: 1, perPage: 50 };
 
 function renderTrades(c: Comparison) {
   allTrades = [...c.all.result.trades].sort((a, b) => b.entryT - a.entryT);
-  tradesPage = clampPage(tradesPage, Math.ceil(allTrades.length / tradesPerPage));
   drawTrades();
 }
 
 function drawTrades() {
   const box = $("trades");
   if (!allTrades.length) { box.replaceChildren(el("p", { class: "empty", text: "No trades with these settings." })); return; }
-  const pages = Math.ceil(allTrades.length / tradesPerPage);
-  const first = (tradesPage - 1) * tradesPerPage;
-  const trades = allTrades.slice(first, first + tradesPerPage);
+  const trades = pageSlice(allTrades, tradesPaging);
   // [header, numeric?, hidden on narrower screens: "opt" below 1240px, "opt2" also below 720px]
   const head: [string, boolean, false | "opt" | "opt2"][] = [
     ["Token", false, false], ["Entry", false, false], ["Exit", false, false], ["Entry price", true, "opt"], ["Exit price", true, "opt"],
@@ -339,40 +390,7 @@ function drawTrades() {
       el("td", { text: t.reason }),
       el("td", { class: cls(9), text: usd(t.impactPaid) }),
     ))));
-  box.replaceChildren(el("div", { class: "table-wrap" }, table), pager(first, trades.length, pages));
-}
-
-function pager(first: number, shown: number, pages: number): HTMLElement {
-  const go = (p: number) => {
-    tradesPage = clampPage(p, pages);
-    drawTrades();
-    $("trades").closest(".card")?.scrollIntoView({ block: "start", behavior: "smooth" });
-  };
-  const btn = (label: string, page: number, opts: { current?: boolean; disabled?: boolean; aria?: string } = {}) => {
-    const b = el("button", { type: "button", class: `page${opts.current ? " current" : ""}`, text: label }) as HTMLButtonElement;
-    if (opts.aria) b.setAttribute("aria-label", opts.aria);
-    if (opts.current) b.setAttribute("aria-current", "page");
-    b.disabled = !!opts.disabled;
-    if (!opts.disabled && !opts.current) b.addEventListener("click", () => go(page));
-    return b;
-  };
-  const nav = el("nav", { class: "pages", "aria-label": "Trades pages" },
-    btn("‹", tradesPage - 1, { disabled: tradesPage === 1, aria: "Previous page" }),
-    ...pageItems(tradesPage, pages).map((p) => (p === "gap" ? el("span", { class: "page-gap", text: "…" }) : btn(String(p), p, { current: p === tradesPage, aria: `Page ${p}` }))),
-    btn("›", tradesPage + 1, { disabled: tradesPage === pages, aria: "Next page" }));
-  const size = el("select", { "aria-label": "Rows per page" }) as HTMLSelectElement;
-  for (const n of [25, 50, 100]) size.append(el("option", { value: String(n), text: String(n) }));
-  size.value = String(tradesPerPage);
-  size.addEventListener("change", () => {
-    const firstShown = (tradesPage - 1) * tradesPerPage; // keep the same trade in view
-    tradesPerPage = Number(size.value);
-    tradesPage = Math.floor(firstShown / tradesPerPage) + 1;
-    drawTrades();
-  });
-  return el("div", { class: "pager" },
-    el("p", { class: "pager-info", text: `Showing ${first + 1} to ${first + shown} of ${allTrades.length} trades` }),
-    pages > 1 ? nav : el("span"),
-    el("label", { class: "pager-size" }, "Rows ", size));
+  box.replaceChildren(el("div", { class: "table-wrap" }, table), pager(tradesPaging, allTrades.length, "trades", drawTrades, box.closest(".card") as HTMLElement));
 }
 
 function renderAssumptions(cfg: RunConfig) {

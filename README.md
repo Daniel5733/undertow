@@ -28,6 +28,8 @@ All market data comes from the Coingecko onchain API for the `solana` network:
 
 The whole product is built on Solana onchain data: Raydium, Orca, Meteora and pump.fun pools, their creation times and their daily trading history. The cost model uses each pool's own traded volume to size price impact.
 
+The wallet check reads a Solana address's SPL Token and Token-2022 accounts with `getTokenAccountsByOwner` (connect Phantom or paste any address; read-only, no signature, no transaction) and matches the mints against the data set, so you can see which of your tokens are dead and backtest only those. Public Solana RPC endpoints refuse requests from web pages, so the app sends this one call through a tiny read-only relay (`server/rpc-proxy.ts`, served at `/api/rpc` by the dev server) that forwards that single method and nothing else. Set `VITE_SOLANA_RPC` to use your own RPC endpoint instead.
+
 ## Run it
 
 Requirements: Node 20+ and a Coingecko API key (the hackathon's Analyst access, or any Pro plan, for megafilter and history back to 2021).
