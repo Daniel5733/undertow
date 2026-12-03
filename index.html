@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Undertow · Solana backtester that keeps the dead tokens</title>
+  <meta name="description" content="Backtest trading rules on Solana DEX pools, including the tokens that died. See how much a survivor-only backtest flatters a strategy.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M2 12c5-6 9 6 14 0s9 6 14 0M2 21c5-6 9 6 14 0s9 6 14 0' fill='none' stroke='%232a78d6' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/src/app/style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 12c5-6 9 6 14 0s9 6 14 0M2 21c5-6 9 6 14 0s9 6 14 0"/></svg>
+      <div>
+        <h1>Undertow</h1>
+        <p>Backtest Solana DEX strategies on every pool, including the ones that died.</p>
+      </div>
+    </div>
+    <label class="dataset">Data set <select id="dataset"></select></label>
+  </header>
+
+  <main>
+    <aside class="controls" id="controls" aria-label="Backtest settings"></aside>
+
+    <section class="results" id="results">
+      <div class="card hero" id="gap"></div>
+      <div class="card">
+        <h2>Equity: full universe vs survivors only</h2>
+        <p class="sub">Same rules, same costs. The only difference is whether the tokens that died are in the data.</p>
+        <div class="legend" id="legend-equity"></div>
+        <div class="chart" id="chart-equity"></div>
+      </div>
+      <div class="card">
+        <h2>Drawdown (full universe)</h2>
+        <div class="chart" id="chart-dd"></div>
+      </div>
+      <div class="grid2">
+        <div class="card"><h2>Strategy stats</h2><div id="stats"></div></div>
+        <div class="card"><h2>If you had bought every token</h2><p class="sub" id="fate-sub"></p><div id="fate"></div></div>
+      </div>
+      <div class="card">
+        <h2>Trades</h2>
+        <p class="sub">Every fill includes the pool fee and price impact. Tokens marked <span class="tag dead">died</span> stopped trading before the end of the data.</p>
+        <div class="table-wrap" id="trades"></div>
+      </div>
+      <div class="card">
+        <h2>Assumptions</h2>
+        <div id="assumptions"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p id="attribution"></p>
+    <p>Undertow is a research tool, not financial advice. Past results, even honest ones, do not predict future returns.</p>
+  </footer>
+  <script type="module" src="/src/app/main.ts"></script>
+</body>
+</html>

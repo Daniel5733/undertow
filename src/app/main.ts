@@ -1,0 +1,268 @@
+import { lineChart } from "./chart";
+import { compare, drawdown, type Comparison, type Metrics } from "../engine/metrics";
+import { STRATEGIES } from "../engine/strategies";
+import type { Dataset, Result, RunConfig, StrategyId } from "../engine/types";
+
+interface IndexEntry { file: string; title: string; universe: string; source: string; pools: number }
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const pct = (v: number, d = 1) => (Number.isFinite(v) ? `${v > 0 ? "+" : ""}${(v * 100).toFixed(d)}%` : "—");
+const usd = (v: number) => `$${Math.round(v).toLocaleString("en-US")}`;
+const num = (v: number, d = 2) => (Number.isFinite(v) ? v.toFixed(d) : "∞");
+const date = (t: number | null) => (t == null ? "—" : new Date(t * 1000).toISOString().slice(0, 10));
+const el = (tag: string, props: Record<string, string> = {}, ...kids: (Node | string | null)[]) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) k === "text" ? (e.textContent = v) : e.setAttribute(k, v);
+  for (const k of kids) if (k != null) e.append(k);
+  return e;
+};
+
+// Settings: one definition drives the form, the run config and the assumptions panel.
+type Field = { key: string; label: string; group: string; value: number | string; step?: number; min?: number; kind?: "select" | "date"; options?: [string, string][]; hint?: string; scale?: number };
+const FIELDS: Field[] = [
+  { key: "strategy", label: "Rule", group: "Strategy", value: "breakout", kind: "select", options: Object.entries(STRATEGIES).map(([k, s]) => [k, s.name]) },
+  { key: "entry", label: "Entry channel (days)", group: "Strategy", value: 20, step: 1, min: 2 },
+  { key: "exit", label: "Exit channel (days)", group: "Strategy", value: 10, step: 1, min: 2 },
+  { key: "atrStop", label: "Initial stop (ATRs)", group: "Strategy", value: 2, step: 0.5, min: 0.5 },
+  { key: "risk", label: "Risk per trade (%)", group: "Sizing", value: 1, step: 0.25, min: 0.1, scale: 0.01 },
+  { key: "maxPositions", label: "Max positions", group: "Sizing", value: 8, step: 1, min: 1 },
+  { key: "capital", label: "Starting capital ($)", group: "Sizing", value: 10_000, step: 1000, min: 100 },
+  { key: "fee", label: "Pool fee per side (%)", group: "Costs", value: 0.25, step: 0.05, min: 0, scale: 0.01, hint: "Used when the pool's own fee is unknown." },
+  { key: "impact", label: "Impact coefficient", group: "Costs", value: 0.1, step: 0.01, min: 0, hint: "Price impact = coefficient × √(order ÷ 7-day avg volume)." },
+  { key: "maxParticipation", label: "Max order (% of daily volume)", group: "Costs", value: 2, step: 0.5, min: 0.1, scale: 0.01 },
+  { key: "minAgeDays", label: "Min pool age (days)", group: "Universe", value: 7, step: 1, min: 0 },
+  { key: "minAdvUsd", label: "Min 7-day avg volume ($)", group: "Universe", value: 50_000, step: 10_000, min: 0 },
+  { key: "deadAdvUsd", label: "Dead below ($/day, 30d avg)", group: "Universe", value: 1_000, step: 500, min: 0, hint: "A pool trading less than this is dead: positions in it can't be sold and are valued at 0." },
+  { key: "from", label: "Start", group: "Window", value: "", kind: "date" },
+  { key: "to", label: "End", group: "Window", value: "", kind: "date" },
+];
+
+const state: Record<string, number | string> = Object.fromEntries(FIELDS.map((f) => [f.key, f.value]));
+let dataset: Dataset | null = null;
+let index: IndexEntry[] = [];
+
+function config(): RunConfig {
+  const n = (k: string) => Number(state[k]) * (FIELDS.find((f) => f.key === k)!.scale ?? 1);
+  const t = (k: string) => (state[k] ? Date.parse(String(state[k])) / 1000 : undefined);
+  return {
+    capital: n("capital"), risk: n("risk"), maxPositions: n("maxPositions"),
+    strategy: { id: state.strategy as StrategyId, entry: n("entry"), exit: n("exit"), atrStop: n("atrStop") },
+    costs: { fee: n("fee"), impact: n("impact"), maxParticipation: n("maxParticipation") },
+    universe: { minAgeDays: n("minAgeDays"), minAdvUsd: n("minAdvUsd") },
+    deadAdvUsd: n("deadAdvUsd"), from: t("from"), to: t("to"),
+  };
+}
+
+function buildControls() {
+  const root = $("controls");
+  const groups = new Map<string, HTMLElement>();
+  for (const f of FIELDS) {
+    if (!groups.has(f.group)) {
+      const fs = el("fieldset", {}, el("legend", { text: f.group }));
+      groups.set(f.group, fs);
+      root.append(fs);
+    }
+    const id = `f-${f.key}`;
+    let input: HTMLInputElement | HTMLSelectElement;
+    if (f.kind === "select") {
+      input = el("select", { id }) as HTMLSelectElement;
+      for (const [v, label] of f.options!) input.append(el("option", { value: v, text: label }));
+    } else {
+      input = el("input", { id, type: f.kind === "date" ? "date" : "number", inputmode: "decimal" }) as HTMLInputElement;
+      if (f.step != null) input.step = String(f.step);
+      if (f.min != null) input.min = String(f.min);
+    }
+    input.value = String(state[f.key]);
+    input.addEventListener("input", () => {
+      state[f.key] = input.value;
+      if (f.key === "strategy") applyStrategyDefaults();
+      schedule();
+    });
+    const label = el("label", { for: id, id: `l-${f.key}`, text: f.label });
+    groups.get(f.group)!.append(el("div", { class: "field" }, label, input));
+    if (f.hint) groups.get(f.group)!.append(el("p", { class: "hint", text: f.hint }));
+  }
+}
+
+function applyStrategyDefaults() {
+  const s = STRATEGIES[state.strategy as StrategyId];
+  for (const k of ["entry", "exit", "atrStop"] as const) {
+    state[k] = s.defaults[k];
+    ($(`f-${k}`) as HTMLInputElement).value = String(s.defaults[k]);
+  }
+  $("l-entry").textContent = s.entryLabel;
+  $("l-exit").textContent = s.exitLabel;
+}
+
+let timer: number | undefined;
+function schedule() {
+  clearTimeout(timer);
+  document.body.classList.add("busy");
+  timer = window.setTimeout(render, 120);
+}
+
+/** Align a result's equity to a shared calendar, carrying the last value forward. */
+function align(days: number[], r: Result): (number | null)[] {
+  const m = new Map(r.days.map((d, i) => [d, r.equity[i]]));
+  let last: number | null = null;
+  return days.map((d) => (m.has(d) ? (last = m.get(d)!) : last));
+}
+
+function render() {
+  document.body.classList.remove("busy");
+  if (!dataset) return;
+  const cfg = config();
+  const c = compare(dataset, cfg);
+  renderGap(c, cfg);
+  const days = c.all.result.days;
+  const legend = $("legend-equity");
+  legend.replaceChildren(
+    el("span", {}, el("i", { class: "swatch", style: "background:var(--s1)" }), "Full universe (incl. dead pools)"),
+    el("span", {}, el("i", { class: "swatch", style: "background:var(--s2)" }), "Survivors only"),
+  );
+  lineChart($("chart-equity"), {
+    x: days, label: "Equity curve, full universe vs survivors only", fy: (v) => usd(v),
+    series: [
+      { name: "full universe", values: align(days, c.all.result), color: "var(--s1)" },
+      { name: "survivors only", values: align(days, c.survivors.result), color: "var(--s2)" },
+    ],
+  });
+  lineChart($("chart-dd"), {
+    x: days, label: "Drawdown of the full-universe backtest", height: 180, includeZero: true, fy: (v) => pct(v, 0),
+    series: [{ name: "drawdown", values: drawdown(c.all.result.equity), color: "var(--s1)", area: true }],
+  });
+  renderStats(c);
+  renderFate(c);
+  renderTrades(c);
+  renderAssumptions(cfg);
+}
+
+function renderGap(c: Comparison, cfg: RunConfig) {
+  const a = c.all.metrics, s = c.survivors.metrics;
+  const gap = s.totalReturn - a.totalReturn;
+  const tile = (label: string, swatch: string | null, value: string, cls: string, note: string) =>
+    el("div", { class: "tile" },
+      el("div", { class: "label" }, swatch ? el("i", { class: "swatch", style: `background:${swatch}` }) : null, label),
+      el("div", { class: `value ${cls}`, text: value }),
+      el("div", { class: "note", text: note }));
+  const sign = (v: number) => (v > 0 ? "pos" : v < 0 ? "neg" : "");
+  const verdict = c.deadPools === 0
+    ? "No pool in this data set died, so it can't show survivorship bias. Load a data set that includes dead pools."
+    : `A backtest on survivors only says ${pct(s.totalReturn)}. With the ${c.deadPools} of ${c.pools} pools that died back in the data, the same rules made ${pct(a.totalReturn)}.`;
+  $("gap").replaceChildren(
+    el("h2", { text: "Survivorship gap" }),
+    el("p", { class: "verdict", text: verdict }),
+    el("div", { class: "pair" },
+      tile("Survivors only", "var(--s2)", pct(s.totalReturn), sign(s.totalReturn), `${s.trades} trades · max drawdown ${pct(s.maxDrawdown)}`),
+      tile("Full universe", "var(--s1)", pct(a.totalReturn), sign(a.totalReturn), `${a.trades} trades · max drawdown ${pct(a.maxDrawdown)}`),
+      tile("Gap", null, `${gap >= 0 ? "" : "−"}${Math.abs(gap * 100).toFixed(1)} pts`, "", `${a.tradesInTokensThatDied} trades were in tokens that later died · ${a.stuck} stuck`)),
+  );
+  void cfg;
+}
+
+function renderStats(c: Comparison) {
+  const rows: [string, (m: Metrics) => string][] = [
+    ["Total return", (m) => pct(m.totalReturn)],
+    ["Per year (CAGR)", (m) => pct(m.cagr)],
+    ["Max drawdown", (m) => pct(m.maxDrawdown)],
+    ["Trades (closed)", (m) => `${m.trades} (${m.closed})`],
+    ["Win rate", (m) => pct(m.winRate, 0).replace("+", "")],
+    ["Average R", (m) => num(m.avgR)],
+    ["Median R", (m) => num(m.medianR)],
+    ["Profit factor", (m) => num(m.profitFactor)],
+    ["Worst losing streak", (m) => String(m.worstLosingStreak)],
+    ["Time invested", (m) => pct(m.exposure, 0).replace("+", "")],
+    ["Fees + impact paid", (m) => usd(m.costsPaid)],
+    ["Stuck in dead pools", (m) => String(m.stuck)],
+  ];
+  const t = el("table", {},
+    el("thead", {}, el("tr", {}, el("th", { text: "" }), el("th", { class: "num", text: "Full universe" }), el("th", { class: "num", text: "Survivors only" }))),
+    el("tbody", {}, ...rows.map(([k, f]) => el("tr", {}, el("td", { text: k }), el("td", { class: "num", text: f(c.all.metrics) }), el("td", { class: "num", text: f(c.survivors.metrics) })))));
+  const note = c.all.metrics.closed < 30 ? el("p", { class: "sub", text: `Only ${c.all.metrics.closed} closed trades: too few to conclude anything.` }) : null;
+  $("stats").replaceChildren(t, ...(note ? [note] : []));
+}
+
+function renderFate(c: Comparison) {
+  const h = c.holdAll;
+  const sorted = h.map((x) => x.ret).sort((a, b) => a - b);
+  const med = sorted.length ? sorted[Math.floor(sorted.length / 2)] : NaN;
+  const mean = sorted.length ? sorted.reduce((s, x) => s + x, 0) / sorted.length : NaN;
+  $("fate-sub").textContent = `${h.length} tokens bought on their first eligible day, with costs, and held to the end. Dead tokens count as −100%. Median ${pct(med)} · average ${pct(mean)}.`;
+  const buckets: [string, (r: number) => boolean, boolean][] = [
+    ["Died (−100%)", (r) => r <= -0.999, true],
+    ["−99% to −50%", (r) => r > -0.999 && r <= -0.5, true],
+    ["−50% to 0%", (r) => r > -0.5 && r <= 0, true],
+    ["0% to +100%", (r) => r > 0 && r <= 1, false],
+    ["More than +100%", (r) => r > 1, false],
+  ];
+  const n = h.length || 1;
+  $("fate").replaceChildren(el("div", { class: "bars" }, ...buckets.map(([label, f, bad]) => {
+    const k = h.filter((x) => f(x.ret)).length;
+    const fill = el("div", { class: `bar-fill${bad ? " bad" : ""}`, style: `width:${(k / n) * 100}%` });
+    return el("div", { class: "bar-row", role: "img", "aria-label": `${label}: ${k} tokens` },
+      el("span", { text: label }), el("div", { class: "bar-track" }, fill), el("span", { class: "num", text: String(k) }));
+  })));
+}
+
+function renderTrades(c: Comparison) {
+  const trades = [...c.all.result.trades].sort((a, b) => b.entryT - a.entryT);
+  if (!trades.length) { $("trades").replaceChildren(el("p", { class: "empty", text: "No trades with these settings." })); return; }
+  const head = ["Token", "Entry", "Exit", "Entry price", "Exit price", "Cost", "P&L", "R", "Exit reason", "Fees + impact", ""];
+  $("trades").replaceChildren(el("table", {},
+    el("thead", {}, el("tr", {}, ...head.map((h, i) => el("th", { class: i >= 3 && i <= 7 || i === 9 ? "num" : "", text: h })))),
+    el("tbody", {}, ...trades.map((t) => el("tr", {},
+      el("td", { text: t.symbol }),
+      el("td", { text: date(t.entryT) }),
+      el("td", { text: date(t.exitT) }),
+      el("td", { class: "num", text: t.entryPrice.toPrecision(4) }),
+      el("td", { class: "num", text: t.exitPrice == null ? "—" : t.exitPrice.toPrecision(4) }),
+      el("td", { class: "num", text: usd(t.cost) }),
+      el("td", { class: `num ${t.pnl > 0 ? "pos" : t.pnl < 0 ? "neg" : ""}`, text: (t.pnl >= 0 ? "+" : "−") + usd(Math.abs(t.pnl)).slice(0) }),
+      el("td", { class: "num", text: num(t.r) }),
+      el("td", { text: t.reason }),
+      el("td", { class: "num", text: usd(t.impactPaid) }),
+      el("td", {}, t.diedLater ? el("span", { class: "tag dead", text: "died" }) : null),
+    )))));
+}
+
+function renderAssumptions(cfg: RunConfig) {
+  const ds = dataset!;
+  const kv: [string, string][] = [
+    ["Data", `${ds.source}, generated ${ds.generatedAt.slice(0, 10)}`],
+    ["Universe", ds.universe],
+    ["Period", `${date(cfg.from ?? ds.start)} to ${date(cfg.to ?? ds.end)} (daily candles, UTC)`],
+    ["Execution", "Signal at the daily close, order at the next day's open. Nothing uses data from the future."],
+    ["Costs", `Pool fee ${(cfg.costs.fee * 100).toFixed(2)}% per side + price impact ${cfg.costs.impact} × √(order ÷ 7-day average volume), on every fill.`],
+    ["Liquidity", `Orders capped at ${(cfg.costs.maxParticipation * 100).toFixed(1)}% of the 7-day average daily volume. Days with no volume can't be traded.`],
+    ["Stops", "Checked within the day. A day that opens below the stop exits at the open, so the loss can exceed the planned risk."],
+    ["Dead pools", `30-day average volume below ${usd(cfg.deadAdvUsd)}/day. Positions in a dead pool are valued at 0; still held at the end, they are written off.`],
+    ["Sizing", `${(cfg.risk * 100).toFixed(2)}% of equity at risk to the initial stop, max ${cfg.maxPositions} positions, no leverage.`],
+  ];
+  $("assumptions").replaceChildren(el("dl", { class: "kv" }, ...kv.flatMap(([k, v]) => [el("dt", { text: k }), el("dd", { text: v })])));
+}
+
+async function loadDataset(file: string) {
+  document.body.classList.add("busy");
+  dataset = await (await fetch(`data/${file}`)).json();
+  const e = index.find((x) => x.file === file);
+  $("attribution").replaceChildren("Market data: ", el("a", { href: "https://www.coingecko.com/en/api", target: "_blank", rel: "noopener", text: "CoinGecko API" }),
+    ` (onchain Solana pool data${e && /GeckoTerminal/.test(e.source) ? ", via GeckoTerminal" : ""}).`);
+  render();
+}
+
+async function main() {
+  buildControls();
+  applyStrategyDefaults();
+  try {
+    index = await (await fetch("data/index.json")).json();
+  } catch {
+    $("results").replaceChildren(el("div", { class: "card" }, el("p", { class: "empty", text: "No data yet. Run npm run fetch-data (see README)." })));
+    return;
+  }
+  const sel = $<HTMLSelectElement>("dataset");
+  for (const e of index) sel.append(el("option", { value: e.file, text: `${e.title} · ${e.pools} pools` }));
+  sel.addEventListener("change", () => loadDataset(sel.value));
+  await loadDataset(index[0].file);
+}
+
+main();

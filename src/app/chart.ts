@@ -1,0 +1,151 @@
+// Minimal SVG line chart: drawn at the container's real width, crosshair + tooltip, redraws on resize.
+export interface Series {
+  name: string;
+  values: (number | null)[];
+  color: string; // CSS color (var() allowed)
+  area?: boolean;
+  width?: number;
+}
+
+export interface ChartOptions {
+  x: number[]; // Unix seconds
+  series: Series[];
+  height?: number;
+  label: string;
+  fy: (v: number) => string;
+  refs?: { y: number; label: string; color: string }[];
+  includeZero?: boolean;
+  areaBase?: number;
+}
+
+const NS = "http://www.w3.org/2000/svg";
+const charts: [HTMLElement, ChartOptions][] = [];
+let lastWidth = typeof window !== "undefined" ? window.innerWidth : 0;
+let timer: number | undefined;
+if (typeof window !== "undefined") {
+  window.addEventListener("resize", () => {
+    clearTimeout(timer);
+    timer = window.setTimeout(() => {
+      if (window.innerWidth === lastWidth) return;
+      lastWidth = window.innerWidth;
+      charts.forEach(([el, o]) => draw(el, o));
+    }, 150);
+  });
+}
+
+function svg(tag: string, attrs: Record<string, string | number>): SVGElement {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "fill" || k === "stroke") e.style.setProperty(k, String(v)); // presentation attributes ignore var()
+    else e.setAttribute(k, String(v));
+  }
+  return e;
+}
+
+function niceStep(range: number, n: number): number {
+  const raw = range / n;
+  const p = Math.pow(10, Math.floor(Math.log10(raw)));
+  return [1, 2, 2.5, 5, 10].map((m) => m * p).find((m) => m >= raw)!;
+}
+
+const fmtDate = (t: number) => new Date(t * 1000).toISOString().slice(0, 10);
+const month = (t: number) => new Date(t * 1000).toLocaleDateString("en-GB", { month: "short", year: "2-digit", timeZone: "UTC" });
+
+export function lineChart(el: HTMLElement, o: ChartOptions) {
+  const i = charts.findIndex(([e]) => e === el);
+  if (i >= 0) charts[i][1] = o; else charts.push([el, o]);
+  draw(el, o);
+}
+
+function draw(el: HTMLElement, o: ChartOptions) {
+  el.replaceChildren();
+  const n = o.x.length;
+  if (n < 2) { el.append(Object.assign(document.createElement("p"), { className: "empty", textContent: "Not enough data for a chart." })); return; }
+  const W = Math.max(280, el.clientWidth || 800);
+  const narrow = W < 560;
+  const H = Math.round((o.height ?? 260) * (narrow ? 0.8 : 1));
+  const M = { l: narrow ? 48 : 64, r: 12, t: 12, b: 28 };
+  let lo = Infinity, hi = -Infinity;
+  for (const s of o.series) for (const v of s.values) if (v != null && Number.isFinite(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  for (const r of o.refs ?? []) { lo = Math.min(lo, r.y); hi = Math.max(hi, r.y); }
+  if (o.includeZero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+  if (!Number.isFinite(lo)) { lo = 0; hi = 1; }
+  if (lo === hi) { lo -= 1; hi += 1; }
+  const step = niceStep(hi - lo, narrow ? 4 : 5);
+  lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
+  const xs = (k: number) => M.l + (k / (n - 1)) * (W - M.l - M.r);
+  const ys = (v: number) => M.t + (1 - (v - lo) / (hi - lo)) * (H - M.t - M.b);
+  const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "img", "aria-label": o.label });
+
+  for (let v = lo; v <= hi + step / 2; v += step) {
+    root.append(svg("line", { x1: M.l, x2: W - M.r, y1: ys(v), y2: ys(v), stroke: "var(--grid)", "stroke-width": 1 }));
+    const t = svg("text", { x: M.l - 8, y: ys(v) + 4, "text-anchor": "end" });
+    t.textContent = o.fy(Math.abs(v) < step / 1e6 ? 0 : v);
+    root.append(t);
+  }
+  // Month ticks, thinned to fit.
+  const ticks: number[] = [];
+  let prev = "";
+  o.x.forEach((t, k) => { const m = month(t); if (m !== prev) { ticks.push(k); prev = m; } });
+  const every = Math.max(1, Math.ceil(ticks.length / Math.floor((W - M.l) / 70)));
+  ticks.filter((_, j) => j % every === 0).forEach((k) => {
+    const t = svg("text", { x: xs(k), y: H - 8, "text-anchor": k === 0 ? "start" : "middle" });
+    t.textContent = month(o.x[k]);
+    root.append(t);
+  });
+  for (const r of o.refs ?? []) {
+    root.append(svg("line", { x1: M.l, x2: W - M.r, y1: ys(r.y), y2: ys(r.y), stroke: r.color, "stroke-width": 1.5 }));
+    const t = svg("text", { x: M.l + 6, y: ys(r.y) - 6 });
+    t.textContent = r.label;
+    root.append(t);
+  }
+  for (const s of o.series) {
+    let d = "", on = false;
+    s.values.forEach((v, k) => {
+      if (v == null || !Number.isFinite(v)) { on = false; return; }
+      d += (on ? "L" : "M") + xs(k).toFixed(1) + "," + ys(v).toFixed(1);
+      on = true;
+    });
+    if (s.area) {
+      const base = ys(Math.max(lo, Math.min(hi, o.areaBase ?? 0)));
+      root.append(svg("path", { d: `${d}L${xs(n - 1)},${base}L${xs(0)},${base}Z`, fill: s.color, opacity: 0.1 }));
+    }
+    root.append(svg("path", { d, fill: "none", stroke: s.color, "stroke-width": s.width ?? 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+    const lastK = s.values.length - 1;
+    const lv = s.values[lastK];
+    if (lv != null) root.append(svg("circle", { cx: xs(lastK), cy: ys(lv), r: 4, fill: s.color, stroke: "var(--surface)", "stroke-width": 2 }));
+  }
+  const cross = svg("line", { y1: M.t, y2: H - M.b, stroke: "var(--muted)", "stroke-width": 1, visibility: "hidden" });
+  root.append(cross);
+  el.append(root);
+
+  const tip = document.createElement("div");
+  tip.className = "tip";
+  el.append(tip);
+  const show = (cx: number, cy: number) => {
+    const r = root.getBoundingClientRect();
+    const k = Math.max(0, Math.min(n - 1, Math.round(((cx - r.left) - M.l) / (W - M.l - M.r) * (n - 1))));
+    cross.setAttribute("x1", String(xs(k))); cross.setAttribute("x2", String(xs(k))); cross.setAttribute("visibility", "visible");
+    tip.replaceChildren(Object.assign(document.createElement("div"), { className: "tip-title", textContent: fmtDate(o.x[k]) }));
+    for (const s of o.series) {
+      const v = s.values[k];
+      const row = document.createElement("div");
+      row.className = "tip-row";
+      const key = document.createElement("span");
+      key.className = "key";
+      key.style.background = s.color;
+      const b = document.createElement("b");
+      b.textContent = v == null ? "—" : o.fy(v);
+      const name = document.createElement("span");
+      name.textContent = s.name;
+      row.append(key, b, name);
+      tip.append(row);
+    }
+    tip.style.display = "block";
+    const px = xs(k);
+    tip.style.left = `${px + 12 + tip.offsetWidth > W ? px - 12 - tip.offsetWidth : px + 12}px`;
+    tip.style.top = `${Math.max(0, Math.min(cy - r.top - 20, H - tip.offsetHeight))}px`;
+  };
+  root.addEventListener("pointermove", (e) => show((e as PointerEvent).clientX, (e as PointerEvent).clientY));
+  root.addEventListener("pointerleave", () => { tip.style.display = "none"; cross.setAttribute("visibility", "hidden"); });
+}
